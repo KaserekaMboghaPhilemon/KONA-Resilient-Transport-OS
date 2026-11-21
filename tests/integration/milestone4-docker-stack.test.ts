@@ -80,6 +80,30 @@ describeWhenEnabled('Milestone 4 live Docker stack stress verification', () => {
       message: 'KONA Transport OS API is running',
     });
 
+    const liveHealth = await fetch(`${apiBaseUrl}/health/live`, {
+      signal: AbortSignal.timeout(5_000),
+    });
+    expect(liveHealth.status).toBe(200);
+    expect(await liveHealth.json()).toEqual({ status: 'alive' });
+
+    const readiness = await fetch(`${apiBaseUrl}/health/ready`, {
+      signal: AbortSignal.timeout(5_000),
+    });
+    expect(readiness.status).toBe(200);
+    expect(await readiness.json()).toEqual({
+      status: 'ready',
+      dependencies: { postgres: 'ok', redis: 'ok' },
+    });
+
+    const metrics = await fetch(`${apiBaseUrl}/metrics`, {
+      signal: AbortSignal.timeout(5_000),
+    });
+    expect(metrics.status).toBe(200);
+    expect(metrics.headers.get('content-type')).toContain('text/plain');
+    const metricsText = await metrics.text();
+    expect(metricsText).toContain('# TYPE kona_sync_operations_total counter');
+    expect(metricsText).toContain('# TYPE kona_sync_operation_duration_seconds histogram');
+
     const redisKey = `kona:m4:${randomUUID()}`;
     await redis.set(redisKey, 'round-trip', 'EX', 30);
     await expect(redis.get(redisKey)).resolves.toBe('round-trip');

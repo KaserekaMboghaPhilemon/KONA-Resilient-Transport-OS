@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import Redis from 'ioredis';
-import { Queue, QueueEvents, Worker } from 'bullmq';
+import { QueueEvents } from 'bullmq';
 import { knex } from '../../src/database/knex';
 import { IdempotencyRepository } from '../../src/repositories/IdempotencyRepository';
+import { QueueService, createDeterministicJobId } from '../../src/services/QueueService';
+import { NonFinancialWorker } from '../../src/workers/NonFinancialWorker';
 
 const describeWhenEnabled =
   process.env.KONA_RUN_INTEGRATION_TESTS === '1' ? describe : describe.skip;
@@ -74,7 +76,7 @@ describeWhenEnabled('PostgreSQL/pgvector and Redis integration', () => {
     expect(await redis.get(key)).toBeNull();
   });
 
-  it('round-trips a job through the Redis-backed BullMQ broker', async () => {
+  it('round-trips and deduplicates jobs through the production queue and worker services', async () => {
     const redisUrl = new URL(process.env.REDIS_URL as string);
     const connection = {
       host: redisUrl.hostname,
@@ -83,24 +85,78 @@ describeWhenEnabled('PostgreSQL/pgvector and Redis integration', () => {
       ...(redisUrl.password ? { password: decodeURIComponent(redisUrl.password) } : {}),
       maxRetriesPerRequest: null,
     };
-    const queueName = `kona-integration-${randomUUID()}`;
-    const queue = new Queue(queueName, { connection });
-    const worker = new Worker(
+    const queueName = 'analytics';
+    const idempotencyKey = `production-services:${randomUUID()}`;
+    const jobId = createDeterministicJobId(
       queueName,
-      async (job) => ({ echoed: job.data.payload }),
-      { connection },
+      'telemetry_aggregation',
+      idempotencyKey,
     );
+    const payload = { windowStartMs: Date.now() - 60_000, windowEndMs: Date.now() };
+    const processed: Array<{ data: Record<string, unknown>; idempotencyKey: string }> = [];
+    let resolveCompletion!: () => void;
+    let rejectCompletion!: (error: Error) => void;
+    const completion = new Promise<void>((resolve, reject) => {
+      resolveCompletion = resolve;
+      rejectCompletion = reject;
+    });
     const events = new QueueEvents(queueName, { connection });
+    const completedListener = (event: { jobId: string }): void => {
+      if (event.jobId === jobId) {
+        resolveCompletion();
+      }
+    };
+    const failedListener = (event: { jobId: string; failedReason: string }): void => {
+      if (event.jobId === jobId) {
+        rejectCompletion(new Error('Production background job failed.'));
+      }
+    };
+    events.on('completed', completedListener);
+    events.on('failed', failedListener);
+    const queueService = new QueueService({
+      redisUrl: process.env.REDIS_URL,
+      metrics: null,
+    });
+    const worker = new NonFinancialWorker(
+      queueName,
+      {
+        telemetry_aggregation: async (data, context) => {
+          processed.push({ data, idempotencyKey: context.idempotencyKey });
+        },
+      },
+      { redisUrl: process.env.REDIS_URL, metrics: null },
+    );
+    let completionTimeout: ReturnType<typeof setTimeout> | undefined;
 
     try {
-      await Promise.all([worker.waitUntilReady(), events.waitUntilReady()]);
-      const payload = randomUUID();
-      const job = await queue.add('echo', { payload }, { removeOnComplete: true });
-      await expect(job.waitUntilFinished(events, 10_000)).resolves.toEqual({ echoed: payload });
+      await events.waitUntilReady();
+      completionTimeout = setTimeout(
+        () => rejectCompletion(new Error('Production background job timed out.')),
+        10_000,
+      );
+
+      await queueService.enqueue(
+        queueName,
+        'telemetry_aggregation',
+        idempotencyKey,
+        payload,
+      );
+      await completion;
+      await queueService.enqueue(
+        queueName,
+        'telemetry_aggregation',
+        idempotencyKey,
+        payload,
+      );
+
+      expect(processed).toEqual([{ data: payload, idempotencyKey: jobId }]);
     } finally {
-      await Promise.all([worker.close(), events.close()]);
-      await queue.obliterate({ force: true });
-      await queue.close();
+      if (completionTimeout) {
+        clearTimeout(completionTimeout);
+      }
+      events.off('completed', completedListener);
+      events.off('failed', failedListener);
+      await Promise.all([worker.close(), queueService.close(), events.close()]);
     }
   });
 
