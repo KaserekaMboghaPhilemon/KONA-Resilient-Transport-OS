@@ -4,12 +4,14 @@ import healthRouter from "./routes/health";
 import smsIntakeRouter from "./routes/smsIntake";
 import syncRouter from "./routes/sync";
 import telemetryRouter from "./routes/telemetry";
+import { authenticateBearer } from "./middleware/authenticateBearer";
 
 export function createApp(): express.Express {
   const app = express();
 
   app.use(express.json({ limit: '32kb' }));
   app.use(express.urlencoded({ extended: true, limit: '16kb', parameterLimit: 20 }));
+  app.use(authenticateBearer());
   app.use(healthRouter);
   app.use("/api/v1/audit", auditRouter);
   app.use("/api/v1/sms", smsIntakeRouter);

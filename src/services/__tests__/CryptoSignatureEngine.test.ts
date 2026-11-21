@@ -1,4 +1,4 @@
-import { createHmac } from 'crypto';
+import { createHmac, generateKeyPairSync } from 'crypto';
 
 import { CryptoSignatureEngine } from '../CryptoSignatureEngine';
 
@@ -60,5 +60,81 @@ describe('CryptoSignatureEngine', () => {
     const actual = await CryptoSignatureEngine.generateSignature(payload, secret);
 
     expect(actual).toBe(expected);
+  });
+
+  it('creates and verifies hmac-sha256-v1 envelopes', async () => {
+    const envelope = await CryptoSignatureEngine.createVersionedEnvelope(
+      'canonical-payload',
+      'hmac-sha256-v1',
+      { keyId: 'device-key-1', hmacSecret: 'hmac-secret' },
+    );
+
+    expect(envelope.version).toBe('hmac-sha256-v1');
+    expect(envelope.keyId).toBe('device-key-1');
+    await expect(
+      CryptoSignatureEngine.verifyVersionedEnvelope(
+        'canonical-payload',
+        envelope,
+        { hmacSecret: 'hmac-secret' },
+      ),
+    ).resolves.toBe(true);
+  });
+
+  it('rejects tampered hmac-sha256-v1 payloads and secrets', async () => {
+    const envelope = await CryptoSignatureEngine.createVersionedEnvelope(
+      'canonical-payload',
+      'hmac-sha256-v1',
+      { keyId: 'device-key-1', hmacSecret: 'hmac-secret' },
+    );
+
+    await expect(
+      CryptoSignatureEngine.verifyVersionedEnvelope(
+        'tampered-payload',
+        envelope,
+        { hmacSecret: 'hmac-secret' },
+      ),
+    ).resolves.toBe(false);
+    await expect(
+      CryptoSignatureEngine.verifyVersionedEnvelope(
+        'canonical-payload',
+        envelope,
+        { hmacSecret: 'wrong-secret' },
+      ),
+    ).resolves.toBe(false);
+  });
+
+  it('creates and verifies ed25519-v1 envelopes with Node crypto', async () => {
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+    const envelope = await CryptoSignatureEngine.createVersionedEnvelope(
+      'canonical-payload',
+      'ed25519-v1',
+      { keyId: 'ed-key-1', ed25519PrivateKey: privateKey },
+    );
+
+    expect(envelope.signature).toMatch(/^[a-f\d]{128}$/i);
+    await expect(
+      CryptoSignatureEngine.verifyVersionedEnvelope(
+        'canonical-payload',
+        envelope,
+        { ed25519PublicKey: publicKey },
+      ),
+    ).resolves.toBe(true);
+  });
+
+  it('rejects tampered ed25519-v1 payloads', async () => {
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+    const envelope = await CryptoSignatureEngine.createVersionedEnvelope(
+      'canonical-payload',
+      'ed25519-v1',
+      { keyId: 'ed-key-1', ed25519PrivateKey: privateKey },
+    );
+
+    await expect(
+      CryptoSignatureEngine.verifyVersionedEnvelope(
+        'tampered-payload',
+        envelope,
+        { ed25519PublicKey: publicKey },
+      ),
+    ).resolves.toBe(false);
   });
 });
