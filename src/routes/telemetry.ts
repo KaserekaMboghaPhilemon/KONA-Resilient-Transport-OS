@@ -4,7 +4,12 @@ import base45 from 'base45';
 import { knex } from '../database/knex';
 import { DriverSecretRepository } from '../repositories/DriverSecretRepository';
 import { CryptoSignatureEngine } from '../services/CryptoSignatureEngine';
-import { telemetrySignaturePayload, type TelemetryBatchBody } from '../utils/TelemetryAuth';
+import {
+  isRequestTimestampValid,
+  REQUEST_CLOCK_SKEW_MS,
+  telemetrySignaturePayload,
+  type TelemetryBatchBody,
+} from '../utils/TelemetryAuth';
 
 interface TelemetryPointRow {
   trip_id: string;
@@ -18,7 +23,6 @@ export const MAX_TELEMETRY_BATCH_POINTS = 10;
 export const MAX_TELEMETRY_PAYLOAD_B45_LENGTH = 16_384;
 const MAX_DECODED_TELEMETRY_BYTES = 8_192;
 const MIN_TELEMETRY_TIMESTAMP_MS = Date.UTC(2000, 0, 1);
-const MAX_TELEMETRY_FUTURE_SKEW_MS = 5 * 60 * 1000;
 const MAX_TELEMETRY_SPEED_METERS_PER_SECOND = 100;
 const TRIP_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const BASE45_PATTERN = /^[0-9A-Z $%*+\-./:]+$/;
@@ -40,7 +44,9 @@ function isTelemetryBatchBody(value: unknown): value is TelemetryBatchBody {
     typeof body.trip_id === 'string' &&
     typeof body.payload_b45 === 'string' &&
     typeof body.point_count === 'number' &&
-    typeof body.idempotency_key === 'string'
+    typeof body.idempotency_key === 'string' &&
+    (body.request_timestamp === undefined ||
+      typeof body.request_timestamp === 'number')
   );
 }
 
@@ -123,7 +129,7 @@ function decodeTelemetryPayload(body: TelemetryBatchBody): TelemetryPointRow[] {
           speed > MAX_TELEMETRY_SPEED_METERS_PER_SECOND)) ||
       !Number.isSafeInteger(timestamp) ||
       timestamp < MIN_TELEMETRY_TIMESTAMP_MS ||
-      timestamp > now + MAX_TELEMETRY_FUTURE_SKEW_MS
+      timestamp > now + REQUEST_CLOCK_SKEW_MS
     ) {
       throw new TelemetryValidationError('Telemetry point is outside accepted bounds.');
     }
@@ -198,6 +204,14 @@ router.post(
       }
 
       const body = req.body;
+      if (
+        body.request_timestamp !== undefined &&
+        !isRequestTimestampValid(body.request_timestamp)
+      ) {
+        throw new TelemetryAuthenticationError(
+          'Telemetry request timestamp is outside the accepted clock-skew window.',
+        );
+      }
       const driverId = req.header('x-kona-driver-id')?.trim() ?? '';
       const signature = req.header('x-kona-signature')?.trim() ?? '';
       if (!TRIP_ID_PATTERN.test(driverId) || !signature) {

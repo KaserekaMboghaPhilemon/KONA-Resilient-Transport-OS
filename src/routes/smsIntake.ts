@@ -95,12 +95,16 @@ router.post(
         req.header('x-sms-signature') ??
         req.header('x-twilio-signature') ??
         req.header('x-africas-talking-signature');
+      const requestTimestamp =
+        req.header('x-kona-timestamp') ??
+        req.header('x-sms-timestamp');
       const trustedIps = (process.env.KONA_SMS_TRUSTED_IPS ?? '')
         .split(',')
         .map((ip) => ip.trim())
         .filter(Boolean);
       const webhookTrust = verifySmsWebhookTrust({
         signature: signatureHeader,
+        timestamp: requestTimestamp,
         secret: process.env.KONA_SMS_WEBHOOK_SECRET,
         sourceIp: smsSourceIp(
           req,
@@ -108,6 +112,7 @@ router.post(
         ),
         trustedIps,
         enforceSignature: production,
+        enforceTimestamp: process.env.KONA_SMS_REQUIRE_TIMESTAMP === 'true',
         enforceIpAllowlist: production,
         allowUnsignedInTest: !production,
         rawBody: JSON.stringify(body),

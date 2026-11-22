@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import {
   normalizeIp,
   smsSourceIp,
+  smsWebhookSignaturePayload,
   verifySmsWebhookSignature,
   verifySmsWebhookTrust,
 } from '../smsIntent';
@@ -25,6 +26,65 @@ describe('SMS webhook trust', () => {
     expect(
       verifySmsWebhookSignature(`${rawBody}tampered`, signature, secret),
     ).toBe(false);
+  });
+
+  it('verifies timestamped canonical signatures within the shared clock-skew window', () => {
+    const now = 1_750_000_000_000;
+    for (const timestamp of [String(now - 300_000), String(now), String(now + 300_000)]) {
+      const signature = createHmac('sha256', secret)
+        .update(smsWebhookSignaturePayload(timestamp, rawBody))
+        .digest('hex');
+      expect(verifySmsWebhookTrust({
+        signature,
+        timestamp,
+        secret,
+        rawBody,
+        enforceSignature: true,
+        enforceTimestamp: true,
+        enforceIpAllowlist: false,
+        now,
+      })).toEqual({ trusted: true });
+    }
+  });
+
+  it.each([
+    ['past', '1749999699999'],
+    ['future', '1750000300001'],
+    ['malformed', 'not-a-timestamp'],
+  ])('rejects %s timestamped requests', (_label, timestamp) => {
+    expect(verifySmsWebhookTrust({
+      signature: 'a'.repeat(64),
+      timestamp,
+      secret,
+      rawBody,
+      enforceSignature: true,
+      enforceIpAllowlist: false,
+      now: 1_750_000_000_000,
+    })).toEqual({ trusted: false, reason: 'invalid-timestamp' });
+  });
+
+  it('rejects timestamped requests with a missing timestamp or mismatched canonical payload', () => {
+    expect(verifySmsWebhookTrust({
+      signature: 'a'.repeat(64),
+      secret,
+      rawBody,
+      enforceSignature: true,
+      enforceTimestamp: true,
+      enforceIpAllowlist: false,
+    })).toEqual({ trusted: false, reason: 'missing-timestamp' });
+
+    const timestamp = String(Date.now());
+    const signature = createHmac('sha256', secret)
+      .update(smsWebhookSignaturePayload(timestamp, rawBody))
+      .digest('hex');
+    expect(verifySmsWebhookTrust({
+      signature,
+      timestamp,
+      secret,
+      rawBody: `${rawBody}tampered`,
+      enforceSignature: true,
+      enforceIpAllowlist: false,
+    })).toEqual({ trusted: false, reason: 'invalid-signature' });
   });
 
   it('allows only trusted source IPs', () => {

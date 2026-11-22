@@ -50,24 +50,23 @@ jest.mock('../../repositories/DriverSecretRepository', () => ({
 import telemetryRouter from '../telemetry';
 import { DriverSecretRepository } from '../../repositories/DriverSecretRepository';
 import { CryptoSignatureEngine } from '../../services/CryptoSignatureEngine';
-import { telemetrySignaturePayload } from '../../utils/TelemetryAuth';
+import {
+  telemetrySignaturePayload,
+  type TelemetryBatchBody,
+} from '../../utils/TelemetryAuth';
 
 const app = express();
 app.use(express.json({ limit: '32kb' }));
 app.use('/api/v1/telemetry', telemetryRouter);
 
-function createBatch(): {
-  trip_id: string;
-  payload_b45: string;
-  point_count: number;
-  idempotency_key: string;
-} {
+function createBatch(requestTimestamp?: number): TelemetryBatchBody {
   const timestamp = Date.now();
   return {
     trip_id: TRIP_ID,
     payload_b45: base45.encode(Buffer.from(`${TRIP_ID}|1.2,2.3,4.5,${timestamp}`)),
     point_count: 1,
     idempotency_key: 'a'.repeat(64),
+    ...(requestTimestamp === undefined ? {} : { request_timestamp: requestTimestamp }),
   };
 }
 
@@ -107,6 +106,38 @@ describe('POST /api/v1/telemetry/batch', () => {
         speed: 4.5,
       }),
     ]);
+  });
+
+  it('accepts a correctly signed timestamped canonical request', async () => {
+    const response = await postBatch(createBatch(Date.now()));
+    expect(response.status).toBe(200);
+  });
+
+  it('rejects stale timestamps and canonical payload mismatches', async () => {
+    const staleResponse = await postBatch(createBatch(Date.now() - 301_000));
+    expect(staleResponse.status).toBe(401);
+    expect(mockAssignment).not.toHaveBeenCalled();
+
+    const signedBody = createBatch(Date.now());
+    const signature = await CryptoSignatureEngine.generateStrongSignature(
+      telemetrySignaturePayload(signedBody),
+      SECRET,
+    );
+    const tamperedResponse = await request(app)
+      .post('/api/v1/telemetry/batch')
+      .set('x-kona-driver-id', DRIVER_ID)
+      .set('x-kona-signature', signature)
+      .send({ ...signedBody, idempotency_key: 'b'.repeat(64) });
+    expect(tamperedResponse.status).toBe(401);
+    expect(mockAssignment).not.toHaveBeenCalled();
+  });
+
+  it('rejects malformed request timestamps', async () => {
+    const response = await request(app)
+      .post('/api/v1/telemetry/batch')
+      .send({ ...createBatch(), request_timestamp: 'malformed' });
+    expect(response.status).toBe(400);
+    expect(mockAssignment).not.toHaveBeenCalled();
   });
 
   it('rejects missing credentials and does not write', async () => {
