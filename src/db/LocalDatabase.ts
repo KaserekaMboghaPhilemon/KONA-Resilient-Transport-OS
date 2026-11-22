@@ -60,6 +60,10 @@ export interface QueueEntry {
   previous_row_hash: string;
   /** HMAC-SHA256 computed over this row's payload bound to previous_row_hash. */
   row_signature: string;
+  /** Optional versioned envelope metadata; absent on legacy outbox rows. */
+  device_id?: string;
+  device_seq?: number;
+  envelope_version?: 'ledger-envelope-v1';
 }
 
 /** QueueEntry with payload_compressed replaced by the fully decoded object. */
@@ -107,6 +111,9 @@ const SQL_CREATE_OFFLINE_SYNC_QUEUE = `
     sync_status         TEXT     NOT NULL DEFAULT 'pending',
     previous_row_hash   TEXT     NOT NULL DEFAULT 'GENESIS_BLOCK_ANCHOR_00000000',
     row_signature       TEXT     NOT NULL DEFAULT '',
+    device_id           TEXT     NULL,
+    device_seq          INTEGER  NULL,
+    envelope_version    TEXT     NULL,
     CHECK (sync_status IN ('pending', 'synced', 'failed'))
   )`.trim();
 
@@ -164,6 +171,21 @@ export async function initDatabase(): Promise<SQLite.SQLiteDatabase> {
   if (!queueColumns.some((column) => column.name === 'awaiting_server_ack')) {
     await db.execAsync(
       'ALTER TABLE offline_sync_queue ADD COLUMN awaiting_server_ack INTEGER NOT NULL DEFAULT 0',
+    );
+  }
+  if (!queueColumns.some((column) => column.name === 'device_id')) {
+    await db.execAsync(
+      'ALTER TABLE offline_sync_queue ADD COLUMN device_id TEXT NULL',
+    );
+  }
+  if (!queueColumns.some((column) => column.name === 'device_seq')) {
+    await db.execAsync(
+      'ALTER TABLE offline_sync_queue ADD COLUMN device_seq INTEGER NULL',
+    );
+  }
+  if (!queueColumns.some((column) => column.name === 'envelope_version')) {
+    await db.execAsync(
+      'ALTER TABLE offline_sync_queue ADD COLUMN envelope_version TEXT NULL',
     );
   }
 
@@ -237,6 +259,7 @@ export async function queueOfflineTransaction(
   actionType: OfflineActionType,
   payload: Record<string, unknown>,
   deviceSecret: string,
+  deviceId?: string,
 ): Promise<QueueResult> {
   if (typeof orderId !== 'string' || orderId.trim().length === 0) {
     throw new TypeError(
@@ -266,12 +289,26 @@ export async function queueOfflineTransaction(
   // modification of an older record breaks the chain at audit time.
   const previousHash = await LocalLedgerGuard.getLastRowSignature(db);
   const rowSignature = await LocalLedgerGuard.computeChainHash(payloadCompressed, previousHash, deviceSecret);
+  const normalizedDeviceId = typeof deviceId === 'string' ? deviceId.trim() : '';
+  let deviceSeq: number | null = null;
+  let envelopeVersion: string | null = null;
+
+  if (normalizedDeviceId) {
+    const lastSequence = await db.getFirstAsync<{ device_seq: number }>(
+      `SELECT device_seq FROM offline_sync_queue
+       WHERE device_id = ? AND envelope_version = 'ledger-envelope-v1'
+       ORDER BY device_seq DESC LIMIT 1`,
+      [normalizedDeviceId],
+    );
+    deviceSeq = (lastSequence?.device_seq ?? 0) + 1;
+    envelopeVersion = 'ledger-envelope-v1';
+  }
 
   const result = await db.runAsync(
     `INSERT OR IGNORE INTO offline_sync_queue
        (idempotency_key, order_id, action_type, payload_compressed, created_at, sync_status,
-        previous_row_hash, row_signature)
-     VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`,
+        previous_row_hash, row_signature, device_id, device_seq, envelope_version)
+     VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)`,
     idempotencyKey,
     orderId,
     actionType,
@@ -279,6 +316,9 @@ export async function queueOfflineTransaction(
     Date.now(),
     previousHash,
     rowSignature,
+    normalizedDeviceId || null,
+    deviceSeq,
+    envelopeVersion,
   );
 
   return {

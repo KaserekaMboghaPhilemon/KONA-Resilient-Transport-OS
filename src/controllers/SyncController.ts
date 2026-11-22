@@ -1,4 +1,5 @@
 import { knex } from '../database/knex';
+import { createHash } from 'node:crypto';
 import { IdempotencyRepository } from '../repositories/IdempotencyRepository';
 import { OfflineLedgerRepository, type OfflineLedgerActionType } from '../repositories/OfflineLedgerRepository';
 import { TripRepository } from '../repositories/TripRepository';
@@ -45,10 +46,16 @@ interface KonaSecurityEnvelope {
   __kona_signature_hex?: unknown;
   __kona_raw_wire?: unknown;
   __kona_sender?: unknown;
+  device_id?: unknown;
+  device_seq?: unknown;
+  envelope_version?: unknown;
 }
 
 interface PreparedSyncAction {
   action: KonaSyncAction;
+  deviceId?: string;
+  deviceSeq?: number;
+  envelopeVersion?: 'ledger-envelope-v1';
 }
 
 type PostCommitAction = () => Promise<void>;
@@ -149,7 +156,16 @@ export class SyncController {
           `[SyncController] Invalid JSON payload in incoming row ${row.id}.`,
         );
       }
-      preparedActions.push(await this.prepareAction(decoded));
+      const envelopeDecoded =
+        row.envelope_version === 'ledger-envelope-v1'
+          ? {
+              ...(decoded as object),
+              device_id: row.device_id,
+              device_seq: row.device_seq,
+              envelope_version: row.envelope_version,
+            }
+          : decoded;
+      preparedActions.push(await this.prepareAction(envelopeDecoded));
     }
 
     const postCommitActions = await knex.transaction(async (trx) => {
@@ -257,6 +273,27 @@ export class SyncController {
       envelope,
     );
 
+    let deviceId: string | undefined;
+    let deviceSeq: number | undefined;
+    let envelopeVersion: 'ledger-envelope-v1' | undefined;
+    if (ledgerActionTypes.has(String(typedAction.action_type))) {
+      if (envelope.envelope_version === 'ledger-envelope-v1') {
+        const candidateDeviceId =
+          typeof envelope.device_id === 'string' ? envelope.device_id.trim() : '';
+        if (!candidateDeviceId) {
+          throw new OfflineLedgerVerificationError('DEVICE_ENVELOPE_INVALID');
+        }
+        if (!Number.isSafeInteger(envelope.device_seq) || Number(envelope.device_seq) < 1) {
+          throw new OfflineLedgerVerificationError('DEVICE_ENVELOPE_INVALID');
+        }
+        deviceId = candidateDeviceId;
+        deviceSeq = Number(envelope.device_seq);
+        envelopeVersion = 'ledger-envelope-v1';
+      } else if (envelope.envelope_version !== undefined) {
+        throw new OfflineLedgerVerificationError('DEVICE_ENVELOPE_INVALID');
+      }
+    }
+
     return {
       action: authenticatedDriverId
         ? {
@@ -264,7 +301,85 @@ export class SyncController {
             payload: { ...normalizedAction.payload, driver_id: authenticatedDriverId },
           }
         : normalizedAction,
+      deviceId,
+      deviceSeq,
+      envelopeVersion,
     };
+  }
+
+  private static async enforceVersionedDeviceAction(
+    trx: Knex.Transaction,
+    payload: Record<string, unknown>,
+    idempotencyKey: string,
+    deviceId: string,
+    deviceSeq: number,
+  ): Promise<void> {
+    const driverId = typeof payload.driver_id === 'string'
+      ? payload.driver_id.trim()
+      : '';
+    if (!driverId) {
+      throw new OfflineLedgerVerificationError('DEVICE_ENVELOPE_INVALID');
+    }
+
+    const tracker = await trx('ledger_device_sequences')
+      .where({ driver_id: driverId, device_id: deviceId })
+      .forUpdate()
+      .first<{ last_device_seq: number | string }>();
+    const lastDeviceSeq =
+      tracker === undefined ? 0 : Number(tracker.last_device_seq);
+
+    if (deviceSeq <= lastDeviceSeq) {
+      throw new OfflineLedgerVerificationError(
+        deviceSeq < lastDeviceSeq ? 'DEVICE_SEQ_GAP' : 'DEVICE_SEQ_REPLAY',
+      );
+    }
+    if (deviceSeq !== lastDeviceSeq + 1) {
+      throw new OfflineLedgerVerificationError('DEVICE_SEQ_GAP');
+    }
+
+    const payloadHash = createHash('sha256')
+      .update(JSON.stringify(payload))
+      .digest('hex');
+    const receipt = await trx('ledger_action_receipts')
+      .where({ idempotency_key: idempotencyKey })
+      .first<{ payload_hash: string; device_id: string; device_seq: number | string }>();
+    if (receipt) {
+      if (ServerLedgerReconciler.verifyIdempotencyReceipt(receipt, {
+        payloadHash,
+        deviceId,
+        deviceSeq,
+      }).conflict) {
+        throw new OfflineLedgerVerificationError('INVALID_SIGNATURE');
+      }
+      return;
+    }
+
+    await trx('ledger_action_receipts').insert({
+      idempotency_key: idempotencyKey,
+      payload_hash: payloadHash,
+      device_id: deviceId,
+      device_seq: deviceSeq,
+      driver_id: driverId,
+    });
+
+    if (tracker) {
+      await trx('ledger_device_sequences')
+        .where({ driver_id: driverId, device_id: deviceId })
+        .update({
+          last_device_seq: deviceSeq,
+          envelope_version: 'ledger-envelope-v1',
+          updated_at: new Date(),
+        });
+    } else {
+      await trx('ledger_device_sequences').insert({
+        driver_id: driverId,
+        device_id: deviceId,
+        last_device_seq: deviceSeq,
+        last_row_signature: null,
+        envelope_version: 'ledger-envelope-v1',
+        updated_at: new Date(),
+      });
+    }
   }
 
   private static async executePreparedAction(
@@ -272,6 +387,15 @@ export class SyncController {
     trx: Knex.Transaction,
   ): Promise<PostCommitAction | undefined> {
     const { idempotency_key, action_type, payload } = preparedAction.action;
+    if (preparedAction.envelopeVersion === 'ledger-envelope-v1') {
+      await this.enforceVersionedDeviceAction(
+        trx,
+        payload,
+        idempotency_key,
+        preparedAction.deviceId!,
+        preparedAction.deviceSeq!,
+      );
+    }
     const isDuplicate = await IdempotencyRepository.checkAndRegisterKey(idempotency_key, trx);
     if (isDuplicate) {
       console.warn(

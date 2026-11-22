@@ -35,6 +35,7 @@ export class SQLiteSyncRepository {
       orderId: string;
       actionType: OfflineActionType;
       payload: Record<string, unknown>;
+      deviceId?: string;
     },
     deviceSecret: string,
   ): Promise<boolean> {
@@ -44,6 +45,7 @@ export class SQLiteSyncRepository {
       entry.actionType,
       entry.payload,
       deviceSecret,
+      entry.deviceId,
     );
     return result.inserted;
   }

@@ -125,6 +125,98 @@ describe('ServerLedgerReconciler', () => {
     }
   });
 
+  it('accepts monotonic versioned device sequences', async () => {
+    const rows = buildChainRows([
+      JSON.stringify({ action_type: 'DRIVER_LOCATION_UPDATE' }),
+      JSON.stringify({ action_type: 'ORDER_STATUS_UPDATE' }),
+    ]).map((row, index) => ({
+      ...row,
+      device_id: 'device-monotonic',
+      device_seq: index + 1,
+      envelope_version: 'ledger-envelope-v1' as const,
+    }));
+
+    const result = await ServerLedgerReconciler.verifyIncomingChain(
+      rows,
+      null,
+      DEVICE_SECRET,
+      0,
+    );
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects replayed versioned device sequences', async () => {
+    const rows = buildChainRows([
+      JSON.stringify({ action_type: 'DRIVER_LOCATION_UPDATE' }),
+    ]).map((row) => ({
+      ...row,
+      device_id: 'device-replay',
+      device_seq: 4,
+      envelope_version: 'ledger-envelope-v1' as const,
+    }));
+
+    const result = await ServerLedgerReconciler.verifyIncomingChain(
+      rows,
+      null,
+      DEVICE_SECRET,
+      4,
+    );
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error).toBe('DEVICE_SEQ_REPLAY');
+  });
+
+  it('rejects sequence gaps and mismatched devices', async () => {
+    const rows = buildChainRows([
+      JSON.stringify({ action_type: 'DRIVER_LOCATION_UPDATE' }),
+    ]).map((row) => ({
+      ...row,
+      device_id: 'device-gap',
+      device_seq: 3,
+      envelope_version: 'ledger-envelope-v1' as const,
+    }));
+
+    const gap = await ServerLedgerReconciler.verifyIncomingChain(
+      rows,
+      null,
+      DEVICE_SECRET,
+      1,
+    );
+    expect(gap.success).toBe(false);
+    if (!gap.success) expect(gap.error).toBe('DEVICE_SEQ_GAP');
+
+    const mismatchRows = buildChainRows([
+      JSON.stringify({ action_type: 'DRIVER_LOCATION_UPDATE' }),
+      JSON.stringify({ action_type: 'ORDER_STATUS_UPDATE' }),
+    ]).map((row, index) => ({
+      ...row,
+      device_id: index === 0 ? 'device-one' : 'device-two',
+      device_seq: index + 1,
+      envelope_version: 'ledger-envelope-v1' as const,
+    }));
+    const mismatch = await ServerLedgerReconciler.verifyIncomingChain(
+      mismatchRows,
+      null,
+      DEVICE_SECRET,
+      0,
+    );
+    expect(mismatch.success).toBe(false);
+    if (!mismatch.success) expect(mismatch.error).toBe('DEVICE_MISMATCH');
+  });
+
+  it('detects conflicting idempotency receipts without executing live storage', () => {
+    const matching = ServerLedgerReconciler.verifyIdempotencyReceipt(
+      { payload_hash: 'aaa', device_id: 'device-1', device_seq: 2 },
+      { payloadHash: 'aaa', deviceId: 'device-1', deviceSeq: 2 },
+    );
+    expect(matching.conflict).toBe(false);
+
+    const conflict = ServerLedgerReconciler.verifyIdempotencyReceipt(
+      { payload_hash: 'aaa', device_id: 'device-1', device_seq: 2 },
+      { payloadHash: 'bbb', deviceId: 'device-1', deviceSeq: 2 },
+    );
+    expect(conflict.conflict).toBe(true);
+  });
+
   it('verifies admin signature and emits deterministic sweep token', () => {
     const deviceId = 'device-001';
     const nonce = 112233;

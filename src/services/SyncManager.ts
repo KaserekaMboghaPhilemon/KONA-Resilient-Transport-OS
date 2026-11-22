@@ -148,6 +148,9 @@ export interface HttpsTransportAdapter {
     order_id: string;
     action_type: string;
     payload: Record<string, unknown>;
+    device_id?: string;
+    device_seq?: number;
+    envelope_version?: 'ledger-envelope-v1';
   }): Promise<boolean>;
 }
 
@@ -492,6 +495,13 @@ export class SyncManager {
         order_id: entry.order_id,
         action_type: entry.action_type,
         payload: decompressed.payload,
+        ...(entry.device_id ? { device_id: entry.device_id } : {}),
+        ...(typeof entry.device_seq === 'number'
+          ? { device_seq: entry.device_seq }
+          : {}),
+        ...(entry.envelope_version
+          ? { envelope_version: entry.envelope_version }
+          : {}),
       });
 
       if (!success) {
