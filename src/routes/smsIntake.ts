@@ -38,6 +38,10 @@ import { DriverSecretRepository } from '../repositories/DriverSecretRepository';
 import { CryptoSignatureEngine } from '../services/CryptoSignatureEngine';
 import { storeTelemetryBatch } from './telemetry';
 import type { TelemetryBatchBody } from '../utils/TelemetryAuth';
+import {
+  smsSourceIp,
+  verifySmsWebhookTrust,
+} from '../utils/smsIntent';
 
 // ---------------------------------------------------------------------------
 // Type definitions
@@ -85,6 +89,46 @@ router.post(
   async (req: Request<unknown, WebhookResponse, GatewayWebhookBody>, res: Response<WebhookResponse>): Promise<void> => {
     try {
       const body = req.body as GatewayWebhookBody;
+      const production = process.env.NODE_ENV === 'production';
+      const signatureHeader =
+        req.header('x-kona-webhook-signature') ??
+        req.header('x-sms-signature') ??
+        req.header('x-twilio-signature') ??
+        req.header('x-africas-talking-signature');
+      const trustedIps = (process.env.KONA_SMS_TRUSTED_IPS ?? '')
+        .split(',')
+        .map((ip) => ip.trim())
+        .filter(Boolean);
+      const webhookTrust = verifySmsWebhookTrust({
+        signature: signatureHeader,
+        secret: process.env.KONA_SMS_WEBHOOK_SECRET,
+        sourceIp: smsSourceIp(
+          req,
+          process.env.KONA_SMS_TRUST_PROXY === 'true',
+        ),
+        trustedIps,
+        enforceSignature: production,
+        enforceIpAllowlist: production,
+        allowUnsignedInTest: !production,
+        rawBody: JSON.stringify(body),
+      });
+      if (!webhookTrust.trusted) {
+        if (
+          webhookTrust.reason === 'missing-secret' ||
+          webhookTrust.reason === 'missing-allowlist'
+        ) {
+          res.status(503).json({
+            status: 'error',
+            message: 'SMS webhook trust configuration is unavailable.',
+          });
+          return;
+        }
+        res.status(401).json({
+          status: 'error',
+          message: 'SMS webhook trust verification failed.',
+        });
+        return;
+      }
 
       // ── Field extraction ────────────────────────────────────────────────
       // Accept both Africa's Talking (lowercase) and Twilio (title-case)

@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { ServerLedgerReconciler } from '../services/ServerLedgerReconciler';
+import { authorizeRole } from '../middleware/authorizeRole';
 
 interface ClearLockBody {
   deviceId?: string;
@@ -14,6 +15,11 @@ interface ClearLockResponse {
 }
 
 const router = Router();
+
+router.use(authorizeRole({
+  allowedRoles: ['admin'],
+  allowLegacyWithoutBearer: true,
+}));
 
 router.post(
   '/clear-lock',

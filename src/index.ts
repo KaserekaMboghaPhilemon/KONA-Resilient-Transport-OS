@@ -5,6 +5,7 @@ import smsIntakeRouter from "./routes/smsIntake";
 import syncRouter from "./routes/sync";
 import telemetryRouter from "./routes/telemetry";
 import { authenticateBearer } from "./middleware/authenticateBearer";
+import { rateLimit } from "./middleware/rateLimit";
 
 export function createApp(): express.Express {
   const app = express();
@@ -13,6 +14,42 @@ export function createApp(): express.Express {
   app.use(express.urlencoded({ extended: true, limit: '16kb', parameterLimit: 20 }));
   app.use(authenticateBearer());
   app.use(healthRouter);
+  app.use("/api/v1/audit", rateLimit({
+    limit: 10,
+    windowSeconds: 60,
+    namespace: 'auth',
+    redisUrl: process.env.REDIS_URL,
+    allowMemoryFallback:
+      process.env.NODE_ENV !== 'production' &&
+      process.env.KONA_ALLOW_IN_MEMORY_RATE_LIMIT === 'true',
+  }));
+  app.use("/api/v1/sms", rateLimit({
+    limit: 30,
+    windowSeconds: 60,
+    namespace: 'sms',
+    redisUrl: process.env.REDIS_URL,
+    allowMemoryFallback:
+      process.env.NODE_ENV !== 'production' &&
+      process.env.KONA_ALLOW_IN_MEMORY_RATE_LIMIT === 'true',
+  }));
+  app.use("/api/v1/sync", rateLimit({
+    limit: 30,
+    windowSeconds: 60,
+    namespace: 'sync',
+    redisUrl: process.env.REDIS_URL,
+    allowMemoryFallback:
+      process.env.NODE_ENV !== 'production' &&
+      process.env.KONA_ALLOW_IN_MEMORY_RATE_LIMIT === 'true',
+  }));
+  app.use("/api/v1/telemetry", rateLimit({
+    limit: 60,
+    windowSeconds: 60,
+    namespace: 'telemetry',
+    redisUrl: process.env.REDIS_URL,
+    allowMemoryFallback:
+      process.env.NODE_ENV !== 'production' &&
+      process.env.KONA_ALLOW_IN_MEMORY_RATE_LIMIT === 'true',
+  }));
   app.use("/api/v1/audit", auditRouter);
   app.use("/api/v1/sms", smsIntakeRouter);
   app.use("/api/v1/sync", syncRouter);
