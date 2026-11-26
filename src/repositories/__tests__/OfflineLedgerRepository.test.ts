@@ -9,7 +9,12 @@ const STORAGE_ID = '123e4567-e89b-42d3-a456-426614174005';
 const CASHOUT_ID = '123e4567-e89b-42d3-a456-426614174006';
 const TREASURY_ID = '123e4567-e89b-42d3-a456-426614174007';
 
-function createTransaction(orderStatus: string = 'pending_payment', failEntries = false) {
+function createTransaction(
+  orderStatus: string = 'pending_payment',
+  failEntries = false,
+  requestedVehicleTier: string | null = null,
+  driverVehicleTier: string | null = null,
+) {
   const entries: Array<{ ledger_account_id: string; entry_side: string; amount_minor: string }> = [];
   const updates: Array<{ table: string; values: Record<string, unknown> }> = [];
   const escrow = {
@@ -24,6 +29,7 @@ function createTransaction(orderStatus: string = 'pending_payment', failEntries 
     order_id: ORDER_ID,
     active_driver_id: DRIVER_ID,
     status: orderStatus,
+    requested_vehicle_tier: requestedVehicleTier,
     driver_share_bps: 8000,
     kona_commission_bps: 2000,
   };
@@ -38,6 +44,9 @@ function createTransaction(orderStatus: string = 'pending_payment', failEntries 
       forUpdate: jest.fn(() => query),
       first: jest.fn(async () => {
         if (table === 'ride_orders') return order;
+        if (table === 'drivers') {
+          return driverVehicleTier === null ? undefined : { vehicle_tier: driverVehicleTier };
+        }
         if (table === 'booking_escrows') return escrow;
         if (table === 'ledger_accounts') {
           if (conditions.ledger_account_id === SOURCE_ID) {
@@ -138,6 +147,79 @@ describe('OfflineLedgerRepository financial postings', () => {
     expect(updates).toContainEqual(
       expect.objectContaining({ table: 'ride_orders', values: expect.objectContaining({ status: 'escrow_locked' }) }),
     );
+  });
+
+  describe('OfflineLedgerRepository vehicle-matched dispatch confirmation', () => {
+    it('records the matched vehicle tier when an eligible driver accepts an offer', async () => {
+      const { trx, updates } = createTransaction(
+        'awaiting_driver',
+        false,
+        'Boda-Boda',
+        'Boda-Boda',
+      );
+
+      await OfflineLedgerRepository.apply(
+        'DISPATCH_OFFER_RESPONSE',
+        ORDER_ID,
+        DRIVER_ID,
+        { accepted: true },
+        trx,
+      );
+
+      expect(updates).toContainEqual(
+        expect.objectContaining({
+          table: 'ride_orders',
+          values: expect.objectContaining({
+            active_driver_id: DRIVER_ID,
+            status: 'assigned',
+            confirmed_vehicle_tier: 'Boda-Boda',
+          }),
+        }),
+      );
+    });
+
+    it('continues accepting legacy offers with no vehicle tier metadata', async () => {
+      const { trx, updates } = createTransaction('awaiting_driver');
+
+      await OfflineLedgerRepository.apply(
+        'DISPATCH_OFFER_RESPONSE',
+        ORDER_ID,
+        DRIVER_ID,
+        { accepted: true },
+        trx,
+      );
+
+      expect(updates).toContainEqual(
+        expect.objectContaining({
+          table: 'ride_orders',
+          values: expect.objectContaining({
+            active_driver_id: DRIVER_ID,
+            confirmed_vehicle_tier: null,
+          }),
+        }),
+      );
+    });
+
+    it('rejects acceptance when a known driver vehicle tier mismatches the requested tier', async () => {
+      const { trx, updates } = createTransaction(
+        'awaiting_driver',
+        false,
+        'Boda-Boda',
+        'Small Car-Taxi',
+      );
+
+      await expect(
+        OfflineLedgerRepository.apply(
+          'DISPATCH_OFFER_RESPONSE',
+          ORDER_ID,
+          DRIVER_ID,
+          { accepted: true },
+          trx,
+        ),
+      ).rejects.toThrow('Driver vehicle tier does not match the requested order tier.');
+
+      expect(updates).toHaveLength(0);
+    });
   });
 
   it('posts exact driver and commission splits before settling escrow', async () => {

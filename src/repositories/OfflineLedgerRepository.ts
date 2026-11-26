@@ -1,4 +1,5 @@
 import type { Knex } from 'knex';
+import { isVehicleTier } from '../services/DistanceEtaService';
 
 export type OfflineLedgerActionType =
   | 'BOOKING_LOCK'
@@ -32,6 +33,7 @@ interface OrderRow {
   order_id: string;
   active_driver_id: string | null;
   status: string;
+  requested_vehicle_tier?: string | null;
   driver_share_bps: number | string;
   kona_commission_bps: number | string;
 }
@@ -184,6 +186,26 @@ export class OfflineLedgerRepository {
         if (bidAmount !== undefined && (!Number.isSafeInteger(bidAmount) || Number(bidAmount) <= 0)) {
           throw new TypeError('[OfflineLedgerRepository] bid_amount_minor must be a positive integer.');
         }
+        let confirmedVehicleTier: string | null = null;
+        if (bidAmount === undefined && accepted) {
+          const driver = await trx('drivers')
+            .where({ driver_id: driverId })
+            .first<{ vehicle_tier?: string | null }>();
+          const driverVehicleTier = driver?.vehicle_tier ?? null;
+          if (
+            order.requested_vehicle_tier &&
+            (!isVehicleTier(order.requested_vehicle_tier) ||
+              !isVehicleTier(driverVehicleTier) ||
+              driverVehicleTier !== order.requested_vehicle_tier)
+          ) {
+            throw new Error(
+              '[OfflineLedgerRepository] Driver vehicle tier does not match the requested order tier.',
+            );
+          }
+          confirmedVehicleTier = isVehicleTier(driverVehicleTier)
+            ? driverVehicleTier
+            : null;
+        }
         const changedRows = await trx('dispatch_offers')
           .where({ order_id: orderId, driver_id: driverId, status: 'offered' })
           .update({
@@ -201,6 +223,7 @@ export class OfflineLedgerRepository {
             active_driver_id: driverId,
             status: 'assigned',
             assigned_at: now,
+            confirmed_vehicle_tier: confirmedVehicleTier,
             updated_at: now,
           });
         }

@@ -7,6 +7,7 @@ import {
   TERRAIN_TYPES,
   VEHICLE_NORMAL_SPEED_KMH,
   VEHICLE_TIERS,
+  buildVehicleMatchedDispatchOffers,
   calculatePickupEta,
   calculatePreAcceptanceEstimate,
   encodePickupEtaBase45,
@@ -18,6 +19,7 @@ import {
   type TerrainType,
   type VehicleTier,
 } from '../DistanceEtaService';
+import { decodeSMSToAction, encodeActionToSMS } from '../../utils/TelephonyBridge';
 
 const NOW = 1_800_000_000_000;
 
@@ -72,6 +74,33 @@ describe('DistanceEtaService', () => {
           vehicle_tier: requestedTier,
         },
       ]);
+    });
+
+    it('attaches distance and class estimates only to matching dispatch offers', () => {
+      const offers = buildVehicleMatchedDispatchOffers({
+        eligible_drivers: [
+          { driver_id: 'driver-boda', vehicle_tier: 'Boda-Boda' },
+          { driver_id: 'driver-car', vehicle_tier: 'Small Car-Taxi' },
+        ],
+        pickup: location(0, 0),
+        destination: location(0, 0.01),
+        vehicle_tier: 'Boda-Boda',
+        terrain_type: 'Paved',
+        now: NOW,
+        offer_payload: { offer_id: 'offer-1' },
+      });
+
+      expect(offers).toHaveLength(1);
+      expect(offers[0]).toMatchObject({
+        driver_id: 'driver-boda',
+        payload: {
+          offer_id: 'offer-1',
+          estimated_vehicle_tier: 'Boda-Boda',
+          distance_estimate_is_stale: false,
+        },
+      });
+      expect(offers[0].payload.trip_distance_meters).toBeGreaterThan(1000);
+      expect(offers[0].payload.estimated_trip_eta_seconds).toBeGreaterThan(0);
     });
 
     it('marks a missing-coordinate or H3-only pre-acceptance estimate stale', () => {
@@ -256,6 +285,21 @@ describe('DistanceEtaService', () => {
 
       expect(formatPickupEtaSms(stale)).toBe('PICKUP GPS STALE ETA N/A');
       expect(formatPickupEtaUssd(stale)).toBe('GPS STALE - ETA N/A');
+    });
+
+    it('keeps the legacy dispatch response SMS envelope unchanged', () => {
+      const encoded = encodeActionToSMS(
+        '123e4567-e89b-42d3-a456-426614174001',
+        'dispatch_offer_response',
+        { accepted: true, bid_amount_minor: 3500 },
+      );
+
+      expect(encoded.length).toBeLessThanOrEqual(160);
+      expect(decodeSMSToAction(encoded)).toEqual({
+        order_id: '123e4567-e89b-42d3-a456-426614174001',
+        action_type: 'dispatch_offer_response',
+        payload: { accepted: true, bid_amount_minor: 3500 },
+      });
     });
   });
 });

@@ -50,6 +50,16 @@ export interface VehicleDriver {
   vehicle_tier?: string | null;
 }
 
+export interface VehicleMatchedDispatchOffer {
+  driver_id: string;
+  payload: Record<string, unknown> & {
+    trip_distance_meters: number | null;
+    estimated_vehicle_tier: VehicleTier;
+    estimated_trip_eta_seconds: number | null;
+    distance_estimate_is_stale: boolean;
+  };
+}
+
 export interface PreAcceptanceEstimate {
   vehicle_tier: VehicleTier;
   terrain_type: TerrainType;
@@ -88,6 +98,14 @@ export interface PickupEtaInput {
   now?: number;
   max_location_age_ms?: number;
   prep_buffer_minutes?: number;
+}
+
+export function isVehicleTier(value: unknown): value is VehicleTier {
+  return typeof value === 'string' && VEHICLE_TIERS.includes(value as VehicleTier);
+}
+
+export function isTerrainType(value: unknown): value is TerrainType {
+  return typeof value === 'string' && TERRAIN_TYPES.includes(value as TerrainType);
 }
 
 function isCoordinate(location: LocationSnapshot): location is LocationSnapshot & Coordinate {
@@ -182,6 +200,28 @@ export function filterEligibleDriversByVehicleTier<T extends VehicleDriver>(
   requestedVehicleTier: VehicleTier,
 ): T[] {
   return drivers.filter((driver) => driver.vehicle_tier === requestedVehicleTier);
+}
+
+export function buildVehicleMatchedDispatchOffers(
+  input: PreAcceptanceEstimateInput & {
+    eligible_drivers: readonly VehicleDriver[];
+    offer_payload?: Record<string, unknown>;
+  },
+): VehicleMatchedDispatchOffer[] {
+  const estimate = calculatePreAcceptanceEstimate(input);
+  return filterEligibleDriversByVehicleTier(
+    input.eligible_drivers,
+    input.vehicle_tier,
+  ).map((driver) => ({
+    driver_id: driver.driver_id,
+    payload: {
+      ...input.offer_payload,
+      trip_distance_meters: estimate.trip_distance_meters,
+      estimated_vehicle_tier: estimate.vehicle_tier,
+      estimated_trip_eta_seconds: estimate.estimated_trip_eta_seconds,
+      distance_estimate_is_stale: estimate.is_stale,
+    },
+  }));
 }
 
 export function calculatePreAcceptanceEstimate(

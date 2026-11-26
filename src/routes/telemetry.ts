@@ -2,8 +2,20 @@ import { Request, Response, Router } from 'express';
 import { createHash } from 'node:crypto';
 import base45 from 'base45';
 import { knex } from '../database/knex';
+import { authorizeRole } from '../middleware/authorizeRole';
 import { DriverSecretRepository } from '../repositories/DriverSecretRepository';
 import { CryptoSignatureEngine } from '../services/CryptoSignatureEngine';
+import {
+  calculatePickupEta,
+  encodePickupEtaBase45,
+  formatPickupEtaSms,
+  formatPickupEtaUssd,
+  isTerrainType,
+  isVehicleTier,
+  type LocationSnapshot,
+  type TerrainType,
+  type VehicleTier,
+} from '../services/DistanceEtaService';
 import {
   isRequestTimestampValid,
   REQUEST_CLOCK_SKEW_MS,
@@ -27,6 +39,26 @@ const MAX_TELEMETRY_SPEED_METERS_PER_SECOND = 100;
 const TRIP_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const BASE45_PATTERN = /^[0-9A-Z $%*+\-./:]+$/;
 const DECIMAL_PATTERN = /^-?\d+(?:\.\d+)?$/;
+
+interface PickupEtaOrderRow {
+  order_id: string;
+  client_id: string;
+  active_driver_id: string | null;
+  status: string;
+  pickup_latitude: number | string | null;
+  pickup_longitude: number | string | null;
+  pickup_location_updated_at: Date | string | null;
+  terrain_type: string | null;
+  terrain_factor: number | string | null;
+  confirmed_vehicle_tier: string | null;
+  driver_vehicle_tier: string | null;
+}
+
+interface LatestTelemetryRow {
+  latitude: number | string;
+  longitude: number | string;
+  timestamp: number | string;
+}
 
 export class TelemetryValidationError extends TypeError {}
 export class TelemetryAuthenticationError extends Error {}
@@ -135,6 +167,27 @@ function decodeTelemetryPayload(body: TelemetryBatchBody): TelemetryPointRow[] {
     }
     return { trip_id: body.trip_id, latitude, longitude, speed, timestamp };
   });
+}
+
+function timestampMilliseconds(value: Date | string | number | null): number | null {
+  if (value === null) {
+    return null;
+  }
+  if (value instanceof Date) {
+    return value.getTime();
+  }
+  if (typeof value === 'number') {
+    return value;
+  }
+  const numericTimestamp = Number(value);
+  return Number.isFinite(numericTimestamp) ? numericTimestamp : Date.parse(value);
+}
+
+function coordinateNumber(value: number | string | null): number | null {
+  if (value === null) {
+    return null;
+  }
+  return Number(value);
 }
 
 export async function storeTelemetryBatch(
@@ -257,6 +310,116 @@ router.post(
       res.status(500).json({
         status: 'error',
         message: 'Telemetry storage is temporarily unavailable.',
+      });
+    }
+  },
+);
+
+router.get(
+  '/pickup-eta/:tripId',
+  authorizeRole({ allowedRoles: ['driver', 'client'] }),
+  async (req: Request, res: Response): Promise<void> => {
+    const tripId = typeof req.params.tripId === 'string' ? req.params.tripId : '';
+    if (!TRIP_ID_PATTERN.test(tripId)) {
+      res.status(400).json({ status: 'error', message: 'tripId must be a UUID.' });
+      return;
+    }
+
+    const identity = req.authIdentity;
+    if (!identity) {
+      res.status(401).json({ status: 'error', message: 'Authentication required.' });
+      return;
+    }
+
+    try {
+      const order = await knex('ride_orders as ro')
+        .leftJoin('drivers as d', 'd.driver_id', 'ro.active_driver_id')
+        .select(
+          'ro.order_id',
+          'ro.client_id',
+          'ro.active_driver_id',
+          'ro.status',
+          'ro.pickup_latitude',
+          'ro.pickup_longitude',
+          'ro.pickup_location_updated_at',
+          'ro.terrain_type',
+          'ro.terrain_factor',
+          'ro.confirmed_vehicle_tier',
+          'd.vehicle_tier as driver_vehicle_tier',
+        )
+        .where('ro.order_id', tripId)
+        .first<PickupEtaOrderRow>();
+
+      const ownsOrder =
+        order &&
+        ((identity.role === 'driver' && order.active_driver_id === identity.userId) ||
+          (identity.role === 'client' && order.client_id === identity.userId));
+      if (!ownsOrder) {
+        res.status(404).json({ status: 'error', message: 'Trip not found.' });
+        return;
+      }
+      if (!order.active_driver_id || !['assigned', 'en_route_pickup'].includes(order.status)) {
+        res.status(409).json({
+          status: 'error',
+          message: 'Pickup ETA is available only after driver assignment and before trip start.',
+        });
+        return;
+      }
+
+      const vehicleTierValue = order.confirmed_vehicle_tier ?? order.driver_vehicle_tier;
+      const vehicleTier: VehicleTier | null = isVehicleTier(vehicleTierValue)
+        ? vehicleTierValue
+        : null;
+      const terrainType: TerrainType | null = isTerrainType(order.terrain_type)
+        ? order.terrain_type
+        : null;
+      if (!vehicleTier || !terrainType) {
+        res.status(503).json({
+          status: 'unavailable',
+          is_stale: true,
+          message: 'Pickup ETA is unavailable until confirmed vehicle and terrain metadata exist.',
+        });
+        return;
+      }
+
+      const latestTelemetry = await knex('trip_telemetry_points')
+        .where({ trip_id: tripId })
+        .orderBy('timestamp', 'desc')
+        .first<LatestTelemetryRow>();
+      const driverLocation: LocationSnapshot = latestTelemetry
+        ? {
+            latitude: coordinateNumber(latestTelemetry.latitude),
+            longitude: coordinateNumber(latestTelemetry.longitude),
+            timestamp: Number(latestTelemetry.timestamp),
+          }
+        : {};
+      const clientLocation: LocationSnapshot = {
+        latitude: coordinateNumber(order.pickup_latitude),
+        longitude: coordinateNumber(order.pickup_longitude),
+        timestamp: timestampMilliseconds(order.pickup_location_updated_at),
+      };
+      const estimate = calculatePickupEta({
+        driver_location: driverLocation,
+        client_location: clientLocation,
+        vehicle_tier: vehicleTier,
+        terrain_type: terrainType,
+        terrain_factor:
+          order.terrain_factor === null ? undefined : Number(order.terrain_factor),
+      });
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json({
+        status: estimate.is_stale ? 'stale' : 'ok',
+        pickup_eta: estimate,
+        sms_summary: formatPickupEtaSms(estimate),
+        base45_summary: encodePickupEtaBase45(estimate),
+        ussd_summary: formatPickupEtaUssd(estimate),
+      });
+    } catch (error) {
+      console.error('[telemetry] Failed to calculate authenticated pickup ETA:', error);
+      res.status(500).json({
+        status: 'error',
+        message: 'Pickup ETA is temporarily unavailable.',
       });
     }
   },
