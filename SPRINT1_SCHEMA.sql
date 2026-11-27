@@ -25,14 +25,17 @@ CREATE TYPE ledger_account_type AS ENUM (
     'client_payment_node',
     'driver_storage_wallet',
     'driver_cashout',
-    'platform_treasury'
+    'platform_treasury',
+    'mileage_token_liability'
 );
 
 CREATE TYPE ledger_transaction_type AS ENUM (
     'booking_lock',
     'trip_settlement',
     'booking_reversal',
-    'manual_adjustment'
+    'manual_adjustment',
+    'mileage_purchase',
+    'mileage_settlement'
 );
 
 CREATE TYPE ledger_transaction_status AS ENUM (
@@ -113,6 +116,10 @@ CREATE TABLE ledger_accounts (
             account_type = 'platform_treasury'
             AND client_id IS NULL
             AND driver_id IS NULL
+        ) OR (
+            account_type = 'mileage_token_liability'
+            AND client_id IS NOT NULL
+            AND driver_id IS NULL
         )
     )
 );
@@ -132,6 +139,10 @@ CREATE UNIQUE INDEX uq_ledger_driver_cashout
 CREATE UNIQUE INDEX uq_ledger_platform_treasury
     ON ledger_accounts (currency_code, account_type)
     WHERE account_type = 'platform_treasury';
+
+CREATE UNIQUE INDEX uq_ledger_mileage_token_liability
+    ON ledger_accounts (client_id, currency_code)
+    WHERE account_type = 'mileage_token_liability';
 
 CREATE TABLE ride_orders (
     order_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -229,6 +240,141 @@ CREATE INDEX ix_ledger_entries_transaction
 
 CREATE INDEX ix_ledger_entries_account
     ON ledger_entries (ledger_account_id, created_at DESC);
+
+CREATE TABLE mileage_wallets (
+    client_id UUID NOT NULL REFERENCES clients(client_id) ON DELETE CASCADE,
+    currency_code CHAR(3) NOT NULL,
+    balance_km NUMERIC(14,3) NOT NULL DEFAULT 0,
+    reserved_km NUMERIC(14,3) NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (client_id, currency_code),
+    CHECK (balance_km >= 0),
+    CHECK (reserved_km >= 0),
+    CHECK (currency_code = UPPER(currency_code))
+);
+
+CREATE TABLE mileage_rate_snapshots (
+    rate_snapshot_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    currency_code CHAR(3) NOT NULL,
+    rate_per_km_minor NUMERIC(20,6) NOT NULL,
+    captured_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    rate_source VARCHAR(64) NOT NULL,
+    CHECK (rate_per_km_minor > 0),
+    CHECK (currency_code = UPPER(currency_code))
+);
+
+CREATE TABLE mileage_purchases (
+    purchase_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    client_id UUID NOT NULL REFERENCES clients(client_id),
+    currency_code CHAR(3) NOT NULL,
+    rate_snapshot_id UUID NOT NULL REFERENCES mileage_rate_snapshots(rate_snapshot_id),
+    purchased_km NUMERIC(14,3) NOT NULL,
+    available_km NUMERIC(14,3) NOT NULL,
+    reserved_km NUMERIC(14,3) NOT NULL DEFAULT 0,
+    spent_km NUMERIC(14,3) NOT NULL DEFAULT 0,
+    cost_recognized_minor NUMERIC(20,0) NOT NULL DEFAULT 0,
+    amount_minor BIGINT NOT NULL,
+    payment_account_id UUID NOT NULL REFERENCES ledger_accounts(ledger_account_id),
+    ledger_transaction_id UUID NOT NULL UNIQUE REFERENCES ledger_transactions(ledger_transaction_id),
+    idempotency_key VARCHAR(128) NOT NULL UNIQUE,
+    purchased_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (purchased_km > 0),
+    CHECK (available_km >= 0),
+    CHECK (reserved_km >= 0),
+    CHECK (spent_km >= 0),
+    CHECK (available_km + reserved_km + spent_km = purchased_km),
+    CHECK (amount_minor > 0),
+    CHECK (cost_recognized_minor >= 0 AND cost_recognized_minor <= amount_minor),
+    CHECK (currency_code = UPPER(currency_code))
+);
+
+CREATE INDEX ix_mileage_purchases_available_fifo
+    ON mileage_purchases (client_id, currency_code, purchased_at, purchase_id)
+    WHERE available_km > 0;
+
+CREATE TABLE mileage_reservations (
+    reservation_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    order_id UUID NOT NULL UNIQUE REFERENCES ride_orders(order_id),
+    client_id UUID NOT NULL REFERENCES clients(client_id),
+    currency_code CHAR(3) NOT NULL,
+    reserved_km NUMERIC(14,3) NOT NULL,
+    consumed_km NUMERIC(14,3) NOT NULL DEFAULT 0,
+    released_km NUMERIC(14,3) NOT NULL DEFAULT 0,
+    actual_km NUMERIC(14,3) NOT NULL DEFAULT 0,
+    shortfall_km NUMERIC(14,3) NOT NULL DEFAULT 0,
+    payout_amount_minor BIGINT NOT NULL DEFAULT 0,
+    status VARCHAR(24) NOT NULL DEFAULT 'reserved',
+    idempotency_key VARCHAR(128) NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    completed_at TIMESTAMPTZ NULL,
+    CHECK (reserved_km > 0),
+    CHECK (consumed_km >= 0 AND consumed_km <= reserved_km),
+    CHECK (released_km >= 0 AND consumed_km + released_km <= reserved_km),
+    CHECK (actual_km >= 0 AND shortfall_km >= 0),
+    CHECK (payout_amount_minor >= 0),
+    CHECK (status IN ('reserved', 'in_progress', 'settled', 'cancelled', 'shortfall_pending'))
+);
+
+CREATE TABLE mileage_reservation_lots (
+    reservation_id UUID NOT NULL REFERENCES mileage_reservations(reservation_id) ON DELETE CASCADE,
+    purchase_id UUID NOT NULL REFERENCES mileage_purchases(purchase_id),
+    reserved_km NUMERIC(14,3) NOT NULL DEFAULT 0,
+    additional_km NUMERIC(14,3) NOT NULL DEFAULT 0,
+    consumed_reserved_km NUMERIC(14,3) NOT NULL DEFAULT 0,
+    consumed_additional_km NUMERIC(14,3) NOT NULL DEFAULT 0,
+    released_km NUMERIC(14,3) NOT NULL DEFAULT 0,
+    cost_recognized_minor BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (reservation_id, purchase_id),
+    CHECK (reserved_km >= 0 AND additional_km >= 0),
+    CHECK (consumed_reserved_km >= 0 AND consumed_reserved_km + released_km <= reserved_km),
+    CHECK (consumed_additional_km >= 0 AND consumed_additional_km <= additional_km),
+    CHECK (released_km >= 0 AND cost_recognized_minor >= 0)
+);
+
+CREATE TABLE mileage_deductions (
+    deduction_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    reservation_id UUID NOT NULL REFERENCES mileage_reservations(reservation_id),
+    order_id UUID NOT NULL REFERENCES ride_orders(order_id),
+    actual_km NUMERIC(14,3) NOT NULL,
+    incremental_km NUMERIC(14,3) NOT NULL,
+    deducted_km NUMERIC(14,3) NOT NULL,
+    shortfall_km NUMERIC(14,3) NOT NULL,
+    shortfall_detected BOOLEAN NOT NULL,
+    phase VARCHAR(16) NOT NULL,
+    settlement_status VARCHAR(24) NOT NULL,
+    payout_amount_minor BIGINT NOT NULL DEFAULT 0,
+    driver_share_bps SMALLINT NULL,
+    kona_commission_bps SMALLINT NULL,
+    ledger_transaction_id UUID NULL REFERENCES ledger_transactions(ledger_transaction_id),
+    idempotency_key VARCHAR(128) NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (actual_km >= 0 AND incremental_km >= 0),
+    CHECK (deducted_km >= 0 AND shortfall_km >= 0),
+    CHECK (payout_amount_minor >= 0),
+    CHECK (phase IN ('progress', 'complete')),
+    CHECK (settlement_status IN ('deducted', 'settled', 'shortfall_pending'))
+);
+
+CREATE INDEX ix_mileage_deductions_order_created
+    ON mileage_deductions (order_id, created_at, deduction_id);
+
+CREATE TABLE mileage_deduction_lots (
+    deduction_id UUID NOT NULL REFERENCES mileage_deductions(deduction_id) ON DELETE CASCADE,
+    purchase_id UUID NOT NULL REFERENCES mileage_purchases(purchase_id),
+    deducted_km NUMERIC(14,3) NOT NULL,
+    value_minor BIGINT NOT NULL,
+    PRIMARY KEY (deduction_id, purchase_id),
+    CHECK (deducted_km > 0 AND value_minor >= 0)
+);
+
+CREATE TABLE mileage_idempotency_keys (
+    idempotency_key VARCHAR(128) PRIMARY KEY,
+    operation_type VARCHAR(32) NOT NULL,
+    payload_sha256 VARCHAR(64) NOT NULL,
+    result_id UUID NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 
 CREATE TABLE driver_states (
     driver_id UUID PRIMARY KEY REFERENCES drivers(driver_id),
@@ -498,7 +644,7 @@ BEGIN
     FROM ledger_transactions lt
     JOIN ride_orders ro ON ro.order_id = lt.order_id
     WHERE lt.ledger_transaction_id = NEW.ledger_transaction_id
-      AND lt.transaction_type = 'trip_settlement';
+      AND lt.transaction_type IN ('trip_settlement', 'mileage_settlement');
 
     IF settled_driver_id IS NULL THEN
         RETURN NEW;
@@ -520,7 +666,7 @@ BEGIN
         JOIN ledger_transactions lt ON lt.ledger_transaction_id = le.ledger_transaction_id
         JOIN ledger_accounts la ON la.ledger_account_id = le.ledger_account_id
         JOIN ride_orders ro ON ro.order_id = lt.order_id
-        WHERE lt.transaction_type = 'trip_settlement'
+        WHERE lt.transaction_type IN ('trip_settlement', 'mileage_settlement')
           AND lt.status = 'posted'
           AND la.account_type = 'platform_treasury'
           AND le.entry_side = 'credit'
@@ -548,7 +694,7 @@ BEGIN
           JOIN ledger_transactions lt ON lt.ledger_transaction_id = le.ledger_transaction_id
           JOIN ledger_accounts la ON la.ledger_account_id = le.ledger_account_id
           JOIN ride_orders ro ON ro.order_id = lt.order_id
-          WHERE lt.transaction_type = 'trip_settlement'
+          WHERE lt.transaction_type IN ('trip_settlement', 'mileage_settlement')
             AND lt.status = 'posted'
             AND la.account_type = 'platform_treasury'
             AND le.entry_side = 'credit'
@@ -556,6 +702,15 @@ BEGIN
       );
 
     RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION prevent_mileage_rate_snapshot_mutation()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    RAISE EXCEPTION 'Mileage rate snapshots are immutable';
 END;
 $$;
 
@@ -652,3 +807,8 @@ CREATE TRIGGER trg_refresh_driver_state_split_balances
 AFTER INSERT ON ledger_entries
 FOR EACH ROW
 EXECUTE FUNCTION refresh_driver_state_split_balances();
+
+CREATE TRIGGER trg_mileage_rate_snapshots_immutable
+BEFORE UPDATE OR DELETE ON mileage_rate_snapshots
+FOR EACH ROW
+EXECUTE FUNCTION prevent_mileage_rate_snapshot_mutation();
