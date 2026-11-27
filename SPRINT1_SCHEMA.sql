@@ -35,7 +35,8 @@ CREATE TYPE ledger_transaction_type AS ENUM (
     'booking_reversal',
     'manual_adjustment',
     'mileage_purchase',
-    'mileage_settlement'
+    'mileage_settlement',
+    'referral_reward'
 );
 
 CREATE TYPE ledger_transaction_status AS ENUM (
@@ -606,6 +607,169 @@ CREATE TABLE communication_message_receipts (
 
 CREATE INDEX ix_communication_receipts_participant
     ON communication_message_receipts (participant_id, participant_role, message_id);
+
+CREATE TABLE referral_codes (
+    referral_code_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    code VARCHAR(24) NOT NULL UNIQUE,
+    owner_id UUID NOT NULL,
+    owner_role VARCHAR(16) NOT NULL CHECK (owner_role IN ('client', 'driver')),
+    currency_code CHAR(3) NOT NULL CHECK (currency_code = UPPER(currency_code)),
+    reward_amount_minor BIGINT NOT NULL CHECK (reward_amount_minor > 0),
+    max_uses INTEGER NULL CHECK (max_uses IS NULL OR max_uses > 0),
+    uses_count INTEGER NOT NULL DEFAULT 0,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    expires_at TIMESTAMPTZ NULL,
+    idempotency_key VARCHAR(128) NOT NULL UNIQUE,
+    payload_sha256 VARCHAR(64) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (uses_count >= 0 AND (max_uses IS NULL OR uses_count <= max_uses))
+);
+
+CREATE INDEX ix_referral_codes_owner
+    ON referral_codes (owner_id, owner_role, created_at DESC);
+
+CREATE TABLE referral_attributions (
+    attribution_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    referral_code_id UUID NOT NULL REFERENCES referral_codes(referral_code_id),
+    referrer_id UUID NOT NULL,
+    referrer_role VARCHAR(16) NOT NULL CHECK (referrer_role IN ('client', 'driver')),
+    referred_id UUID NOT NULL,
+    referred_role VARCHAR(16) NOT NULL CHECK (referred_role IN ('client', 'driver')),
+    currency_code CHAR(3) NOT NULL CHECK (currency_code = UPPER(currency_code)),
+    reward_amount_minor BIGINT NOT NULL CHECK (reward_amount_minor > 0),
+    status VARCHAR(16) NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'rewarded', 'rejected')),
+    qualifying_order_id UUID NULL REFERENCES ride_orders(order_id),
+    attributed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    qualified_at TIMESTAMPTZ NULL,
+    idempotency_key VARCHAR(128) NOT NULL UNIQUE,
+    payload_sha256 VARCHAR(64) NOT NULL,
+    CHECK (referrer_id <> referred_id),
+    CHECK (
+        (status = 'pending' AND qualifying_order_id IS NULL AND qualified_at IS NULL)
+        OR (status = 'rewarded' AND qualifying_order_id IS NOT NULL AND qualified_at IS NOT NULL)
+        OR (status = 'rejected' AND qualified_at IS NOT NULL)
+    ),
+    UNIQUE (referred_id, referred_role)
+);
+
+CREATE INDEX ix_referral_attributions_code_created
+    ON referral_attributions (referral_code_id, attributed_at DESC);
+CREATE INDEX ix_referral_attributions_status
+    ON referral_attributions (status, attributed_at);
+
+CREATE TABLE referral_rewards (
+    reward_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    attribution_id UUID NOT NULL UNIQUE
+        REFERENCES referral_attributions(attribution_id),
+    rewardee_id UUID NOT NULL,
+    rewardee_role VARCHAR(16) NOT NULL CHECK (rewardee_role IN ('client', 'driver')),
+    currency_code CHAR(3) NOT NULL CHECK (currency_code = UPPER(currency_code)),
+    amount_minor BIGINT NOT NULL CHECK (amount_minor > 0),
+    ledger_transaction_id UUID NULL UNIQUE
+        REFERENCES ledger_transactions(ledger_transaction_id),
+    status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'posted')),
+    idempotency_key VARCHAR(128) NOT NULL UNIQUE,
+    payload_sha256 VARCHAR(64) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    posted_at TIMESTAMPTZ NULL,
+    CHECK (
+        (status = 'pending' AND ledger_transaction_id IS NULL AND posted_at IS NULL)
+        OR (status = 'posted' AND ledger_transaction_id IS NOT NULL AND posted_at IS NOT NULL)
+    )
+);
+
+CREATE INDEX ix_referral_rewards_recipient_created
+    ON referral_rewards (rewardee_id, rewardee_role, created_at DESC);
+
+CREATE TABLE support_tickets (
+    ticket_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    submitter_id UUID NOT NULL,
+    submitter_role VARCHAR(16) NOT NULL CHECK (submitter_role IN ('client', 'driver')),
+    order_id UUID NULL REFERENCES ride_orders(order_id),
+    category VARCHAR(24) NOT NULL
+        CHECK (category IN ('trip', 'payment', 'safety', 'pickup', 'driver', 'app', 'dispute', 'other')),
+    priority VARCHAR(12) NOT NULL DEFAULT 'normal'
+        CHECK (priority IN ('low', 'normal', 'high', 'urgent')),
+    status VARCHAR(20) NOT NULL DEFAULT 'open'
+        CHECK (status IN ('open', 'triaged', 'in_progress', 'waiting_customer', 'resolved', 'closed')),
+    channel VARCHAR(8) NOT NULL DEFAULT 'app' CHECK (channel IN ('app', 'sms', 'ussd')),
+    subject VARCHAR(120) NOT NULL CHECK (length(trim(subject)) > 0),
+    description VARCHAR(2000) NOT NULL CHECK (length(trim(description)) > 0),
+    assigned_to_id VARCHAR(128) NULL,
+    assigned_to_role VARCHAR(16) NULL,
+    idempotency_key VARCHAR(128) NOT NULL,
+    payload_sha256 VARCHAR(64) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    resolved_at TIMESTAMPTZ NULL,
+    closed_at TIMESTAMPTZ NULL,
+    CHECK (
+        (assigned_to_id IS NULL AND assigned_to_role IS NULL)
+        OR (assigned_to_id IS NOT NULL AND assigned_to_role IN ('admin', 'operator'))
+    ),
+    CHECK (status <> 'resolved' OR resolved_at IS NOT NULL),
+    CHECK (status <> 'closed' OR closed_at IS NOT NULL),
+    UNIQUE (submitter_id, idempotency_key)
+);
+
+CREATE INDEX ix_support_tickets_submitter_status
+    ON support_tickets (submitter_id, submitter_role, status, updated_at DESC);
+CREATE INDEX ix_support_tickets_order_created
+    ON support_tickets (order_id, created_at DESC);
+
+CREATE TABLE support_ticket_events (
+    event_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    ticket_id UUID NOT NULL REFERENCES support_tickets(ticket_id) ON DELETE CASCADE,
+    actor_id VARCHAR(128) NOT NULL,
+    actor_role VARCHAR(16) NOT NULL CHECK (actor_role IN ('client', 'driver', 'admin', 'operator')),
+    from_status VARCHAR(20) NULL
+        CHECK (from_status IS NULL OR from_status IN ('open', 'triaged', 'in_progress', 'waiting_customer', 'resolved', 'closed')),
+    to_status VARCHAR(20) NOT NULL
+        CHECK (to_status IN ('open', 'triaged', 'in_progress', 'waiting_customer', 'resolved', 'closed')),
+    comment VARCHAR(500) NULL,
+    channel VARCHAR(8) NOT NULL CHECK (channel IN ('app', 'sms', 'ussd')),
+    idempotency_key VARCHAR(128) NOT NULL,
+    payload_sha256 VARCHAR(64) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (ticket_id, idempotency_key)
+);
+
+CREATE INDEX ix_support_ticket_events_ticket_created
+    ON support_ticket_events (ticket_id, created_at, event_id);
+
+CREATE TABLE trip_reviews (
+    review_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    order_id UUID NOT NULL REFERENCES ride_orders(order_id),
+    reviewer_id UUID NOT NULL,
+    reviewer_role VARCHAR(16) NOT NULL CHECK (reviewer_role IN ('client', 'driver')),
+    reviewee_id UUID NOT NULL,
+    reviewee_role VARCHAR(16) NOT NULL CHECK (reviewee_role IN ('client', 'driver')),
+    rating SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    review_text VARCHAR(1000) NULL,
+    public_consent BOOLEAN NOT NULL DEFAULT FALSE,
+    idempotency_key VARCHAR(128) NOT NULL,
+    payload_sha256 VARCHAR(64) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (reviewer_id <> reviewee_id),
+    UNIQUE (order_id, reviewer_id, reviewer_role),
+    UNIQUE (reviewer_id, idempotency_key)
+);
+
+CREATE INDEX ix_trip_reviews_reviewee_public
+    ON trip_reviews (reviewee_id, reviewee_role, rating)
+    WHERE public_consent = TRUE;
+
+CREATE OR REPLACE VIEW public_trust_signal_summaries AS
+SELECT
+    reviewee_id,
+    reviewee_role,
+    COUNT(*)::INTEGER AS rating_count,
+    ROUND(AVG(rating)::NUMERIC, 1) AS average_rating
+FROM trip_reviews
+WHERE public_consent = TRUE
+GROUP BY reviewee_id, reviewee_role
+HAVING COUNT(*) >= 5;
 
 CREATE OR REPLACE FUNCTION set_row_updated_at()
 RETURNS TRIGGER
