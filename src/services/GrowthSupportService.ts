@@ -113,6 +113,24 @@ export interface SupportTicketView {
   replayed: boolean;
 }
 
+export interface TripReview {
+  reviewId: string;
+  orderId: string;
+  reviewer: GrowthActor;
+  reviewee: GrowthActor;
+  rating: number;
+  reviewText: string | null;
+  publicConsent: boolean;
+  createdAt: Date;
+  replayed: boolean;
+}
+
+export interface PublicTrustSummary {
+  subject: GrowthActor;
+  ratingCount: number;
+  averageRating: number;
+}
+
 export interface CreateReferralCodeInput {
   owner: GrowthActor;
   currency_code: string;
@@ -151,6 +169,15 @@ export interface TransitionSupportTicketInput {
   to_status: SupportTicketStatus;
   comment?: string | null;
   channel?: SupportChannel;
+  idempotency_key: string;
+}
+
+export interface SubmitTripReviewInput {
+  order_id: string;
+  reviewer: GrowthActor;
+  rating: number;
+  review_text?: string | null;
+  public_consent?: boolean;
   idempotency_key: string;
 }
 
@@ -205,6 +232,17 @@ interface SupportTransitionWrite {
   now: Date;
 }
 
+interface TripReviewWrite {
+  orderId: string;
+  reviewer: GrowthActor;
+  rating: number;
+  reviewText: string | null;
+  publicConsent: boolean;
+  idempotencyKey: string;
+  payloadSha256: string;
+  now: Date;
+}
+
 export interface GrowthSupportStore {
   createReferralCode(input: ReferralCodeWrite): Promise<ReferralCode>;
   lookupReferralCode(code: string, now: Date): Promise<ReferralCodePreview | null>;
@@ -216,6 +254,8 @@ export interface GrowthSupportStore {
     ticketId: string,
     actor: { id: string; role: SupportActorRole },
   ): Promise<SupportTicketView | null>;
+  submitTripReview(input: TripReviewWrite): Promise<TripReview>;
+  getTrustSummary(subject: GrowthActor): Promise<PublicTrustSummary | null>;
 }
 
 export class GrowthSupportError extends Error {
@@ -231,6 +271,8 @@ export class GrowthSupportError extends Error {
       | 'INSUFFICIENT_TREASURY'
       | 'NOT_AUTHORIZED'
       | 'INVALID_TRANSITION'
+      | 'NOT_PARTICIPANT'
+      | 'ALREADY_REVIEWED'
       | 'IDEMPOTENCY_CONFLICT',
   ) {
     super(message);
@@ -334,6 +376,28 @@ interface QualifyingOrderRow {
   client_id: string;
   active_driver_id: string | null;
   status: string;
+}
+
+interface TripReviewRow {
+  review_id: string;
+  order_id: string;
+  reviewer_id: string;
+  reviewer_role: GrowthParticipantRole;
+  reviewee_id: string;
+  reviewee_role: GrowthParticipantRole;
+  rating: number;
+  review_text: string | null;
+  public_consent: boolean;
+  idempotency_key: string;
+  payload_sha256: string;
+  created_at: Date;
+}
+
+interface PublicTrustSummaryRow {
+  reviewee_id: string;
+  reviewee_role: GrowthParticipantRole;
+  rating_count: number;
+  average_rating: string | number;
 }
 
 function hashPayload(value: unknown): string {
@@ -521,6 +585,20 @@ function mapTicketEvent(row: TicketEventRow): SupportTicketEvent {
     comment: row.comment,
     channel: row.channel,
     createdAt: new Date(row.created_at),
+  };
+}
+
+function mapTripReview(row: TripReviewRow, replayed: boolean): TripReview {
+  return {
+    reviewId: row.review_id,
+    orderId: row.order_id,
+    reviewer: { id: row.reviewer_id, role: row.reviewer_role },
+    reviewee: { id: row.reviewee_id, role: row.reviewee_role },
+    rating: Number(row.rating),
+    reviewText: row.review_text,
+    publicConsent: row.public_consent,
+    createdAt: new Date(row.created_at),
+    replayed,
   };
 }
 
@@ -1029,6 +1107,117 @@ class KnexGrowthSupportStore implements GrowthSupportStore {
     return this.loadTicketView(this.db, ticket, false);
   }
 
+  async submitTripReview(input: TripReviewWrite): Promise<TripReview> {
+    return this.db.transaction(async (trx) => {
+      const prior = await trx('trip_reviews')
+        .where({
+          reviewer_id: input.reviewer.id,
+          idempotency_key: input.idempotencyKey,
+        })
+        .forUpdate()
+        .first<TripReviewRow>();
+      if (prior) {
+        this.assertSamePayload(prior.payload_sha256, input.payloadSha256);
+        return mapTripReview(prior, true);
+      }
+
+      const order = await trx('ride_orders')
+        .where({ order_id: input.orderId })
+        .forUpdate()
+        .first<QualifyingOrderRow>();
+      if (!order || !['completed', 'settled'].includes(order.status)) {
+        throw new GrowthSupportError(
+          'A review can only be submitted for a completed trip.',
+          'NOT_QUALIFIED',
+        );
+      }
+
+      let reviewee: GrowthActor;
+      if (input.reviewer.role === 'client') {
+        if (order.client_id !== input.reviewer.id || !order.active_driver_id) {
+          throw new GrowthSupportError(
+            'Reviewer was not a participant in this completed trip.',
+            'NOT_PARTICIPANT',
+          );
+        }
+        reviewee = { id: order.active_driver_id, role: 'driver' };
+      } else {
+        if (order.active_driver_id !== input.reviewer.id) {
+          throw new GrowthSupportError(
+            'Reviewer was not a participant in this completed trip.',
+            'NOT_PARTICIPANT',
+          );
+        }
+        reviewee = { id: order.client_id, role: 'client' };
+      }
+
+      const inserted = (await trx('trip_reviews')
+        .insert({
+          order_id: input.orderId,
+          reviewer_id: input.reviewer.id,
+          reviewer_role: input.reviewer.role,
+          reviewee_id: reviewee.id,
+          reviewee_role: reviewee.role,
+          rating: input.rating,
+          review_text: input.reviewText,
+          public_consent: input.publicConsent,
+          idempotency_key: input.idempotencyKey,
+          payload_sha256: input.payloadSha256,
+          created_at: input.now,
+        })
+        .onConflict()
+        .ignore()
+        .returning('*')) as TripReviewRow[];
+      if (inserted[0]) return mapTripReview(inserted[0], false);
+
+      const idemReplay = await trx('trip_reviews')
+        .where({
+          reviewer_id: input.reviewer.id,
+          idempotency_key: input.idempotencyKey,
+        })
+        .forUpdate()
+        .first<TripReviewRow>();
+      if (idemReplay) {
+        this.assertSamePayload(idemReplay.payload_sha256, input.payloadSha256);
+        return mapTripReview(idemReplay, true);
+      }
+
+      const existingTripReview = await trx('trip_reviews')
+        .where({
+          order_id: input.orderId,
+          reviewer_id: input.reviewer.id,
+          reviewer_role: input.reviewer.role,
+        })
+        .forUpdate()
+        .first<TripReviewRow>();
+      if (existingTripReview) {
+        throw new GrowthSupportError(
+          'This participant has already reviewed the completed trip.',
+          'ALREADY_REVIEWED',
+        );
+      }
+      throw new GrowthSupportError(
+        'Review idempotency key conflicts with an existing review.',
+        'IDEMPOTENCY_CONFLICT',
+      );
+    });
+  }
+
+  async getTrustSummary(subject: GrowthActor): Promise<PublicTrustSummary | null> {
+    const row = await this.db('public_trust_signal_summaries')
+      .where({
+        reviewee_id: subject.id,
+        reviewee_role: subject.role,
+      })
+      .first<PublicTrustSummaryRow>();
+    if (!row) return null;
+    return {
+      subject: { id: row.reviewee_id, role: row.reviewee_role },
+      ratingCount: Number(row.rating_count),
+      averageRating: Number(row.average_rating),
+    };
+  }
+
   private async userExists(
     db: Knex | Knex.Transaction,
     actor: GrowthActor,
@@ -1272,5 +1461,43 @@ export class GrowthSupportService {
       validateId(ticketId, 'Ticket id'),
       normalizeActorWithStaff(actor, 'Ticket viewer'),
     );
+  }
+
+  async submitTripReview(input: SubmitTripReviewInput): Promise<TripReview> {
+    const orderId = validateId(input.order_id, 'Order id');
+    const reviewer = normalizeActor(input.reviewer, 'Review author');
+    if (!Number.isInteger(input.rating) || input.rating < 1 || input.rating > 5) {
+      throw new GrowthSupportError('Rating must be an integer from 1 to 5.', 'INVALID_INPUT');
+    }
+    if (input.public_consent !== undefined && typeof input.public_consent !== 'boolean') {
+      throw new GrowthSupportError('public_consent must be a boolean.', 'INVALID_INPUT');
+    }
+    const reviewText =
+      input.review_text == null || input.review_text.trim().length === 0
+        ? null
+        : normalizeText(input.review_text, 'Review text', 1_000);
+    const publicConsent = input.public_consent ?? false;
+    const idempotencyKey = normalizeIdempotencyKey(input.idempotency_key);
+    const payloadSha256 = hashPayload({
+      orderId,
+      reviewer,
+      rating: input.rating,
+      reviewText,
+      publicConsent,
+    });
+    return this.store.submitTripReview({
+      orderId,
+      reviewer,
+      rating: input.rating,
+      reviewText,
+      publicConsent,
+      idempotencyKey,
+      payloadSha256,
+      now: this.clock(),
+    });
+  }
+
+  async getTrustSummary(subject: GrowthActor): Promise<PublicTrustSummary | null> {
+    return this.store.getTrustSummary(normalizeActor(subject, 'Trust summary subject'));
   }
 }

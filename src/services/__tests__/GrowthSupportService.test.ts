@@ -2,6 +2,7 @@ import {
   formatSupportTicketSummary,
   GrowthSupportError,
   GrowthSupportService,
+  type PublicTrustSummary,
   type GrowthSupportStore,
   type ReferralAttribution,
   type ReferralCode,
@@ -9,6 +10,7 @@ import {
   type SupportTicket,
   type SupportTicketEvent,
   type SupportTicketView,
+  type TripReview,
 } from '../GrowthSupportService';
 
 const NOW = new Date('2026-11-30T12:00:00.000Z');
@@ -18,6 +20,9 @@ class MemoryGrowthSupportStore implements GrowthSupportStore {
   readonly attributions = new Map<string, ReferralAttribution>();
   readonly rewards = new Map<string, { hash: string; reward: ReferralReward }>();
   readonly tickets = new Map<string, SupportTicketView>();
+  readonly reviews = new Map<string, { hash: string; review: TripReview }>();
+  readonly reviewedTripActors = new Set<string>();
+  readonly trustSummaries = new Map<string, PublicTrustSummary>();
   rewardGrantCount = 0;
   lastReferralCodeWrite: Parameters<GrowthSupportStore['createReferralCode']>[0] | null = null;
   lastTicketWrite: Parameters<GrowthSupportStore['createSupportTicket']>[0] | null = null;
@@ -207,6 +212,48 @@ class MemoryGrowthSupportStore implements GrowthSupportStore {
     return view.ticket.submitter.id === actor.id ? view : null;
   }
 
+  async submitTripReview(
+    input: Parameters<GrowthSupportStore['submitTripReview']>[0],
+  ): Promise<TripReview> {
+    const key = `${input.reviewer.id}:${input.idempotencyKey}`;
+    const existing = this.reviews.get(key);
+    if (existing) {
+      if (existing.hash !== input.payloadSha256) {
+        throw new GrowthSupportError('Idempotency payload conflict.', 'IDEMPOTENCY_CONFLICT');
+      }
+      return { ...existing.review, replayed: true };
+    }
+    const reviewerTrip = `${input.orderId}:${input.reviewer.id}:${input.reviewer.role}`;
+    if (this.reviewedTripActors.has(reviewerTrip)) {
+      throw new GrowthSupportError('Already reviewed.', 'ALREADY_REVIEWED');
+    }
+    const review: TripReview = {
+      reviewId: `review-${this.reviews.size + 1}`,
+      orderId: input.orderId,
+      reviewer: input.reviewer,
+      reviewee: {
+        id: input.reviewer.role === 'client' ? 'trip-driver' : 'trip-client',
+        role: input.reviewer.role === 'client' ? 'driver' : 'client',
+      },
+      rating: input.rating,
+      reviewText: input.reviewText,
+      publicConsent: input.publicConsent,
+      createdAt: input.now,
+      replayed: false,
+    };
+    this.reviews.set(key, { hash: input.payloadSha256, review });
+    this.reviewedTripActors.add(reviewerTrip);
+    return review;
+  }
+
+  async getTrustSummary(subject: {
+    id: string;
+    role: 'client' | 'driver';
+  }): Promise<PublicTrustSummary | null> {
+    const summary = this.trustSummaries.get(`${subject.role}:${subject.id}`);
+    return summary && summary.ratingCount >= 5 ? summary : null;
+  }
+
   private ticketView(
     ticket: SupportTicket,
     events: SupportTicketEvent[],
@@ -230,6 +277,9 @@ describe('GrowthSupportService', () => {
     store.attributions.clear();
     store.rewards.clear();
     store.tickets.clear();
+    store.reviews.clear();
+    store.reviewedTripActors.clear();
+    store.trustSummaries.clear();
     store.rewardGrantCount = 0;
     store.lastReferralCodeWrite = null;
     store.lastTicketWrite = null;
@@ -380,5 +430,52 @@ describe('GrowthSupportService', () => {
     expect(summary).toBe('KONA T12345678 waiting customer pickup: Cafe pickup');
     expect(summary.length).toBeLessThanOrEqual(160);
     expect(summary).not.toContain('description');
+  });
+
+  it('submits one review per reviewer/trip and replays the same idempotency key', async () => {
+    const input = {
+      order_id: 'completed-order',
+      reviewer: { id: 'client-reviewer', role: 'client' as const },
+      rating: 5,
+      review_text: 'Arrived safely.',
+      public_consent: true,
+      idempotency_key: 'review-1',
+    };
+    const first = await service.submitTripReview(input);
+    const replay = await service.submitTripReview(input);
+
+    expect(first).toMatchObject({
+      orderId: input.order_id,
+      reviewer: input.reviewer,
+      reviewee: { role: 'driver' },
+      rating: 5,
+      publicConsent: true,
+      replayed: false,
+    });
+    expect(replay).toMatchObject({ reviewId: first.reviewId, replayed: true });
+    await expect(
+      service.submitTripReview({ ...input, idempotency_key: 'review-duplicate' }),
+    ).rejects.toMatchObject({ code: 'ALREADY_REVIEWED' });
+  });
+
+  it('does not expose trust scores below five consenting reviews', async () => {
+    const subject = { id: 'driver-reviewee', role: 'driver' as const };
+    store.trustSummaries.set('driver:driver-reviewee', {
+      subject,
+      ratingCount: 4,
+      averageRating: 4.8,
+    });
+    expect(await service.getTrustSummary(subject)).toBeNull();
+
+    store.trustSummaries.set('driver:driver-reviewee', {
+      subject,
+      ratingCount: 5,
+      averageRating: 4.8,
+    });
+    expect(await service.getTrustSummary(subject)).toEqual({
+      subject,
+      ratingCount: 5,
+      averageRating: 4.8,
+    });
   });
 });
