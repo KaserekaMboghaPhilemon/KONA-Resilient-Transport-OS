@@ -16,6 +16,8 @@ import {
   type CommunicationHubRouterOptions,
 } from '../communicationHub';
 
+jest.mock('../../database/knex', () => ({ knex: {} }));
+
 const client: ParticipantRef = { id: '10000000-0000-4000-8000-000000000001', role: 'client' };
 const driver: ParticipantRef = { id: '20000000-0000-4000-8000-000000000002', role: 'driver' };
 const createdAt = new Date('2026-11-27T12:00:00.000Z');

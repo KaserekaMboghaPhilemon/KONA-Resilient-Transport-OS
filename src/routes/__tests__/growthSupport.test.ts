@@ -20,6 +20,8 @@ import {
   type GrowthSupportRouterOptions,
 } from '../growthSupport';
 
+jest.mock('../../database/knex', () => ({ knex: {} }));
+
 const clientId = '10000000-0000-4000-8000-000000000001';
 const driverId = '20000000-0000-4000-8000-000000000002';
 const operatorId = '30000000-0000-4000-8000-000000000003';

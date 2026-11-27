@@ -13,6 +13,8 @@ import {
   type TripReview,
 } from '../GrowthSupportService';
 
+jest.mock('../../database/knex', () => ({ knex: {} }));
+
 const NOW = new Date('2026-11-30T12:00:00.000Z');
 
 class MemoryGrowthSupportStore implements GrowthSupportStore {
