@@ -36,6 +36,7 @@ jest.mock('../../services/BackgroundLocationWorker', () => ({
 }));
 
 import { SyncController } from '../SyncController';
+import { knex } from '../../database/knex';
 import { IdempotencyRepository } from '../../repositories/IdempotencyRepository';
 import { TripRepository } from '../../repositories/TripRepository';
 import { OfflineLedgerRepository } from '../../repositories/OfflineLedgerRepository';
@@ -397,6 +398,110 @@ describe('SyncController – Sprint 8.5 Lifecycle Binding Tests', () => {
           'ACTIVE',
           trx,
         );
+      });
+    });
+
+    describe('MileageDeduction versioned offline sync', () => {
+      afterEach(() => {
+        (knex.transaction as jest.Mock).mockImplementation(
+          async (callback: (transaction: object) => Promise<unknown>) => callback({}),
+        );
+      });
+
+      it('applies mileage in the sync transaction and acknowledges an exact sequence replay', async () => {
+        const state: Record<string, Array<Record<string, unknown>>> = {
+          ledger_device_sequences: [],
+          ledger_action_receipts: [],
+        };
+        const trx = ((table: string) => {
+          let filters: Record<string, unknown> = {};
+          const rows = state[table] ?? (state[table] = []);
+          const query = {
+            where(where: Record<string, unknown>) {
+              filters = { ...filters, ...where };
+              return query;
+            },
+            forUpdate() {
+              return query;
+            },
+            async first() {
+              return rows.find((row) =>
+                Object.entries(filters).every(([key, value]) => row[key] === value),
+              );
+            },
+            async insert(value: Record<string, unknown>) {
+              rows.push({ ...value });
+              return [value];
+            },
+            async update(values: Record<string, unknown>) {
+              const row = rows.find((candidate) =>
+                Object.entries(filters).every(([key, value]) => candidate[key] === value),
+              );
+              if (!row) return 0;
+              Object.assign(row, values);
+              return 1;
+            },
+          };
+          return query;
+        }) as unknown as import('knex').Knex.Transaction;
+        (knex.transaction as jest.Mock).mockImplementation(
+          async (callback: (transaction: typeof trx) => Promise<unknown>) => callback(trx),
+        );
+
+        const rawWire = 'mileage-deduction-wire';
+        const signature = await CryptoSignatureEngine.generateSignature(
+          rawWire,
+          'TEST_DRIVER_SECRET',
+        );
+        const action = {
+          idempotency_key: 'mileage-deduction-idem',
+          action_type: 'MILEAGE_DEDUCTION' as const,
+          payload: {
+            order_id: 'order-mileage-1',
+            driver_id: 'driver-xyz',
+            actual_km: '4.125',
+            phase: 'progress',
+          },
+          __kona_raw_wire: rawWire,
+          __kona_signature_hex: signature,
+          device_id: 'device-mileage-1',
+          device_seq: 1,
+          envelope_version: 'ledger-envelope-v1',
+        };
+
+        await SyncController.executeAction(action);
+        await SyncController.executeAction(action);
+
+        expect(mockOfflineLedgerRepository.apply).toHaveBeenCalledTimes(1);
+        expect(mockOfflineLedgerRepository.apply).toHaveBeenCalledWith(
+          'MILEAGE_DEDUCTION',
+          'order-mileage-1',
+          'driver-xyz',
+          expect.objectContaining({ actual_km: '4.125', phase: 'progress' }),
+          trx,
+          'mileage-deduction-idem',
+        );
+        expect(state.ledger_device_sequences[0]).toMatchObject({
+          last_device_seq: 1,
+          device_id: 'device-mileage-1',
+        });
+
+        const conflictingReplay = {
+          ...action,
+          payload: { ...action.payload, actual_km: '4.250' },
+        };
+        await expect(SyncController.executeAction(conflictingReplay)).rejects.toMatchObject({
+          breachType: 'INVALID_SIGNATURE',
+        });
+
+        const sequenceGap = {
+          ...action,
+          idempotency_key: 'mileage-deduction-gap',
+          device_seq: 3,
+        };
+        await expect(SyncController.executeAction(sequenceGap)).rejects.toMatchObject({
+          breachType: 'DEVICE_SEQ_GAP',
+        });
       });
     });
   });

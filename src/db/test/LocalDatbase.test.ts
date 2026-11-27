@@ -33,6 +33,9 @@ jest.mock('expo-sqlite', () => {
     sync_status: string;
     previous_row_hash: string;
     row_signature: string;
+    device_id: string | null;
+    device_seq: number | null;
+    envelope_version: string | null;
   };
   const store: MockRow[] = [];
   let nextId = 0;
@@ -61,8 +64,11 @@ jest.mock('expo-sqlite', () => {
 
         if (/INSERT OR IGNORE INTO offline_sync_queue/i.test(sql)) {
           const [idempotencyKey, orderId, actionType, payloadCompressed, createdAt,
-                 previousRowHash, rowSignature] =
-            params as [string, string, string, string, number, string, string];
+                 previousRowHash, rowSignature, deviceId, deviceSeq, envelopeVersion] =
+            params as [
+              string, string, string, string, number, string, string,
+              string | null, number | null, string | null,
+            ];
 
           if (store.some((r) => r.idempotency_key === idempotencyKey)) {
             return { changes: 0, lastInsertRowId: -1 };
@@ -84,6 +90,9 @@ jest.mock('expo-sqlite', () => {
             sync_status: 'pending',
             previous_row_hash: previousRowHash,
             row_signature: rowSignature,
+            device_id: deviceId,
+            device_seq: deviceSeq,
+            envelope_version: envelopeVersion,
           });
           return { changes: 1, lastInsertRowId: nextId };
         }
@@ -143,7 +152,13 @@ jest.mock('expo-sqlite', () => {
     getFirstAsync: jest.fn().mockImplementation(
       async (
         sql: string,
-      ): Promise<{ row_signature: string } | { state_value: string } | null> => {
+        ...params: unknown[]
+      ): Promise<
+        | { row_signature: string }
+        | { state_value: string }
+        | { device_seq: number }
+        | null
+      > => {
         if (/PRAGMA table_info/i.test(sql)) {
           return null;
         }
@@ -153,6 +168,20 @@ jest.mock('expo-sqlite', () => {
         if (/SELECT row_signature FROM/i.test(sql)) {
           if (store.length === 0) return null;
           return { row_signature: store[store.length - 1].row_signature };
+        }
+        if (/SELECT device_seq FROM offline_sync_queue/i.test(sql)) {
+          const queryParams = params[0] as string[];
+          const deviceId = queryParams[0];
+          const row = store
+            .filter(
+              (entry) =>
+                entry.device_id === deviceId &&
+                entry.envelope_version === 'ledger-envelope-v1',
+            )
+            .sort((left, right) => (right.device_seq ?? 0) - (left.device_seq ?? 0))[0];
+          return row?.device_seq === null || row?.device_seq === undefined
+            ? null
+            : { device_seq: row.device_seq };
         }
         return null;
       },
@@ -427,6 +456,45 @@ describe('LocalDatabase - offline_sync_queue', () => {
       expect(verificationLog.result).toBe('PASS');
       expect(verificationLog.compression_roundtrip_verified).toBe(true);
       expect(verificationLog.duplicate_insert_suppressed).toBe(true);
+    });
+
+    it('queues MileageDeduction with the existing versioned device sequence envelope', async () => {
+      resetMockStore();
+      const first = await queueOfflineTransaction(
+        FIXTURE_ORDER_ID,
+        'mileage_deduction',
+        { actual_km: '3.125', phase: 'progress' },
+        DEVICE_SECRET,
+        'device-mileage',
+      );
+      const second = await queueOfflineTransaction(
+        FIXTURE_ORDER_ID,
+        'mileage_deduction',
+        { actual_km: '3.500', phase: 'complete' },
+        DEVICE_SECRET,
+        'device-mileage',
+      );
+
+      const entries = await getPendingQueueEntries();
+      expect(first.inserted).toBe(true);
+      expect(second.inserted).toBe(true);
+      expect(entries.map((entry) => entry.action_type)).toEqual([
+        'mileage_deduction',
+        'mileage_deduction',
+      ]);
+      expect(entries.map((entry) => [entry.device_id, entry.device_seq, entry.envelope_version]))
+        .toEqual([
+          ['device-mileage', 1, 'ledger-envelope-v1'],
+          ['device-mileage', 2, 'ledger-envelope-v1'],
+        ]);
+      await expect(
+        queueOfflineTransaction(
+          FIXTURE_ORDER_ID,
+          'mileage_deduction',
+          { actual_km: '3', phase: 'unknown' },
+          DEVICE_SECRET,
+        ),
+      ).rejects.toThrow('phase must be progress or complete');
     });
   });
 

@@ -328,6 +328,7 @@ const ACTION_ENCODE: Readonly<Record<OfflineActionType, string>> = Object.freeze
   order_status_update: 'OS',
   driver_location_update: 'DL',
   dispatch_offer_response: 'DO',
+  mileage_deduction: 'MD',
 });
 
 /** Reverse map: 2-char wire code → canonical OfflineActionType. */
@@ -360,6 +361,8 @@ const KEY_ENCODE: Readonly<Record<string, string>> = Object.freeze({
   h3_cell: 'h3',
   accepted: 'ac',
   bid_amount_minor: 'ba',
+  actual_km: 'ak',
+  phase: 'ph',
 });
 
 /** Reverse map: 2-char abbreviation → canonical field name. */
@@ -400,6 +403,7 @@ const ESSENTIAL_FIELDS: Readonly<Record<OfflineActionType, readonly string[]>> =
     order_status_update: ['status'],
     driver_location_update: ['h3_cell'],
     dispatch_offer_response: ['accepted', 'bid_amount_minor'],
+    mileage_deduction: ['actual_km', 'phase'],
   });
 
 // ---------------------------------------------------------------------------
@@ -482,6 +486,9 @@ export function encodeQueuedActionToSMS(
   orderId: string,
   actionType: OfflineActionType,
   payload: Record<string, unknown>,
+  deviceId?: string,
+  deviceSeq?: number,
+  envelopeVersion?: 'ledger-envelope-v1',
 ): string {
   if (!idempotencyKey.trim()) {
     throw new TypeError('[encodeQueuedActionToSMS] idempotencyKey must not be empty.');
@@ -489,11 +496,26 @@ export function encodeQueuedActionToSMS(
   if (!orderId.trim()) {
     throw new TypeError('[encodeQueuedActionToSMS] orderId must not be empty.');
   }
+  const normalizedDeviceId = deviceId?.trim();
+  if (envelopeVersion === 'ledger-envelope-v1') {
+    if (!normalizedDeviceId || !Number.isSafeInteger(deviceSeq) || Number(deviceSeq) < 1) {
+      throw new TypeError(
+        '[encodeQueuedActionToSMS] A versioned envelope requires deviceId and a positive deviceSeq.',
+      );
+    }
+  }
 
   const action = {
     idempotency_key: idempotencyKey,
     action_type: actionType.toUpperCase(),
     payload: { ...payload, order_id: orderId },
+    ...(envelopeVersion === 'ledger-envelope-v1'
+      ? {
+          device_id: normalizedDeviceId,
+          device_seq: deviceSeq,
+          envelope_version: envelopeVersion,
+        }
+      : {}),
   };
   return base45Encode(utf8Encode(JSON.stringify(action)));
 }

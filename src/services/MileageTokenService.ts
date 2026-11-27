@@ -83,6 +83,7 @@ export interface MileageCancellationInput {
 export interface MileageUsageInput {
   order_id: string;
   client_id: string;
+  driver_id?: string;
   actual_km: number | string;
   phase: MileagePhase;
   idempotency_key: string;
@@ -875,6 +876,13 @@ export class MileageTokenService {
   public static async applyMileageUsage(
     input: MileageUsageInput,
   ): Promise<MileageUsageResult> {
+    return knex.transaction((trx) => this.applyMileageUsageInTransaction(trx, input));
+  }
+
+  public static async applyMileageUsageInTransaction(
+    trx: Knex.Transaction,
+    input: MileageUsageInput,
+  ): Promise<MileageUsageResult> {
     const actual = kmUnits(input.actual_km);
     if (actual < 0n) {
       throw new RangeError('actual_km cannot be negative.');
@@ -885,11 +893,11 @@ export class MileageTokenService {
     const operationPayload = {
       order_id: input.order_id,
       client_id: input.client_id,
+      driver_id: input.driver_id ?? null,
       actual_km: kmText(actual),
       phase: input.phase,
     };
 
-    return knex.transaction(async (trx) => {
       const deductionId = randomUUID();
       const claim = await claimIdempotency(
         trx,
@@ -915,6 +923,7 @@ export class MileageTokenService {
       if (
         !order ||
         order.client_id !== input.client_id ||
+        (input.driver_id !== undefined && order.active_driver_id !== input.driver_id) ||
         !order.active_driver_id ||
         order.currency_code.length !== 3
       ) {
@@ -1225,7 +1234,6 @@ export class MileageTokenService {
         status: deductionStatus,
         replayed: false,
       };
-    });
   }
 
   public static async applyMileageTrackUsage(

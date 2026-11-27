@@ -1,3 +1,5 @@
+import type { Knex } from 'knex';
+
 const mockKnex: { transaction: jest.Mock } = {
   transaction: jest.fn(),
 };
@@ -478,6 +480,33 @@ describe('MileageTokenService', () => {
   });
 
   describe('trip deduction and settlement', () => {
+    it('can apply a deduction on the caller transaction without opening a nested transaction', async () => {
+      const state = baseState();
+      await purchase(state);
+      await MileageTokenService.reserveMileage({
+        order_id: 'order-1',
+        client_id: 'client-1',
+        reserved_km: '4',
+        idempotency_key: 'reserve-transaction',
+      });
+      state.ride_orders[0].status = 'in_trip';
+      const transactionCount = mockKnex.transaction.mock.calls.length;
+      const trx = ((table: string) => new FakeQueryBuilder(state, table)) as unknown as Knex.Transaction;
+
+      const result = await MileageTokenService.applyMileageUsageInTransaction(trx, {
+        order_id: 'order-1',
+        client_id: 'client-1',
+        driver_id: 'driver-1',
+        actual_km: '2.5',
+        phase: 'progress',
+        idempotency_key: 'deduct-in-caller-transaction',
+      });
+
+      expect(mockKnex.transaction).toHaveBeenCalledTimes(transactionCount);
+      expect(result.deducted_km).toBe('2.500');
+      expect(state.mileage_deductions).toHaveLength(1);
+    });
+
     it('deducts mileage and posts the configured driver/platform split at trip completion', async () => {
       const state = baseState();
       await purchase(state);

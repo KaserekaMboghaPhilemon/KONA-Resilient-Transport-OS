@@ -552,6 +552,9 @@ export class SyncManager {
         entry.order_id,
         entry.action_type,
         decompressed.payload,
+        entry.device_id,
+        entry.device_seq,
+        entry.envelope_version,
       );
 
       const accepted = await this.smsAdapter.send(wireString);

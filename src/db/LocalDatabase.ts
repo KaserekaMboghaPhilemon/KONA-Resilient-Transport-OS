@@ -23,10 +23,8 @@ import { LocalLedgerGuard } from '../services/LocalLedgerGuard';
 // ---------------------------------------------------------------------------
 
 /**
- * Every value maps directly to a ledger_transaction_type or order lifecycle
- * event declared in SPRINT1_SCHEMA.sql. The sync service uses this type
- * to reconstruct the correct server-side operation from a queue row alone,
- * without needing any additional context beyond the payload.
+ * Values map to ledger transaction types, order lifecycle events, or
+ * domain-specific reconciliation actions declared by the server.
  */
 export type OfflineActionType =
   | 'booking_lock'
@@ -34,7 +32,8 @@ export type OfflineActionType =
   | 'trip_settlement'
   | 'order_status_update'
   | 'driver_location_update'
-  | 'dispatch_offer_response';
+  | 'dispatch_offer_response'
+  | 'mileage_deduction';
 
 export type QueueSyncStatus = 'pending' | 'synced' | 'failed';
 
@@ -270,6 +269,22 @@ export async function queueOfflineTransaction(
     throw new TypeError(
       '[queueOfflineTransaction] actionType must be a valid OfflineActionType.',
     );
+  }
+  if (actionType === 'mileage_deduction') {
+    const actualKm =
+      typeof payload.actual_km === 'number' || typeof payload.actual_km === 'string'
+        ? String(payload.actual_km)
+        : '';
+    if (!/^\d+(?:\.\d{1,3})?$/.test(actualKm)) {
+      throw new TypeError(
+        '[queueOfflineTransaction] mileage_deduction requires a non-negative actual_km with at most 3 decimal places.',
+      );
+    }
+    if (payload.phase !== 'progress' && payload.phase !== 'complete') {
+      throw new TypeError(
+        '[queueOfflineTransaction] mileage_deduction phase must be progress or complete.',
+      );
+    }
   }
   if (typeof deviceSecret !== 'string' || deviceSecret.trim().length === 0) {
     throw new TypeError(

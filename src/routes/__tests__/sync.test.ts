@@ -70,6 +70,31 @@ describe('POST /api/v1/sync/offline-batch', () => {
     });
   });
 
+  it('normalizes MileageDeduction without changing the existing action envelope shape', async () => {
+    mockSyncController.executeAction.mockResolvedValue(undefined);
+
+    const res = await request(app)
+      .post('/api/v1/sync/action')
+      .send({
+        idempotency_key: 'mileage-http-idem',
+        order_id: 'order-mileage-1',
+        action_type: 'mileage_deduction',
+        payload: { actual_km: '4.125', phase: 'complete' },
+      });
+
+    expect(res.status).toBe(200);
+    expect(mockSyncController.executeAction).toHaveBeenCalledWith({
+      idempotency_key: 'mileage-http-idem',
+      order_id: 'order-mileage-1',
+      action_type: 'MILEAGE_DEDUCTION',
+      payload: {
+        actual_km: '4.125',
+        phase: 'complete',
+        order_id: 'order-mileage-1',
+      },
+    });
+  });
+
   it('returns 200 on successful reconciliation', async () => {
     mockSyncController.ingestOfflineLedgerBatch.mockResolvedValue({
       success: true,

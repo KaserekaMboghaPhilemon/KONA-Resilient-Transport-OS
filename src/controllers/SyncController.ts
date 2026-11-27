@@ -135,6 +135,7 @@ export class SyncController {
       input.rows,
       input.lastValidServerHash,
       deviceSecret,
+      this.getBatchSequenceBase(input.rows),
     );
 
     if (!reconciliation.success) {
@@ -233,7 +234,8 @@ export class SyncController {
       typedAction.action_type !== 'TRIP_SETTLEMENT' &&
       typedAction.action_type !== 'ORDER_STATUS_UPDATE' &&
       typedAction.action_type !== 'DRIVER_LOCATION_UPDATE' &&
-      typedAction.action_type !== 'DISPATCH_OFFER_RESPONSE'
+      typedAction.action_type !== 'DISPATCH_OFFER_RESPONSE' &&
+      typedAction.action_type !== 'MILEAGE_DEDUCTION'
     ) {
       throw new TypeError(
         '[SyncController] Missing or malformed required field: "action_type".',
@@ -254,6 +256,7 @@ export class SyncController {
       'ORDER_STATUS_UPDATE',
       'DRIVER_LOCATION_UPDATE',
       'DISPATCH_OFFER_RESPONSE',
+      'MILEAGE_DEDUCTION',
     ]);
     if (
       ledgerActionTypes.has(String(typedAction.action_type)) &&
@@ -313,7 +316,7 @@ export class SyncController {
     idempotencyKey: string,
     deviceId: string,
     deviceSeq: number,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const driverId = typeof payload.driver_id === 'string'
       ? payload.driver_id.trim()
       : '';
@@ -325,18 +328,6 @@ export class SyncController {
       .where({ driver_id: driverId, device_id: deviceId })
       .forUpdate()
       .first<{ last_device_seq: number | string }>();
-    const lastDeviceSeq =
-      tracker === undefined ? 0 : Number(tracker.last_device_seq);
-
-    if (deviceSeq <= lastDeviceSeq) {
-      throw new OfflineLedgerVerificationError(
-        deviceSeq < lastDeviceSeq ? 'DEVICE_SEQ_GAP' : 'DEVICE_SEQ_REPLAY',
-      );
-    }
-    if (deviceSeq !== lastDeviceSeq + 1) {
-      throw new OfflineLedgerVerificationError('DEVICE_SEQ_GAP');
-    }
-
     const payloadHash = createHash('sha256')
       .update(JSON.stringify(payload))
       .digest('hex');
@@ -351,7 +342,19 @@ export class SyncController {
       }).conflict) {
         throw new OfflineLedgerVerificationError('INVALID_SIGNATURE');
       }
-      return;
+      return true;
+    }
+
+    const lastDeviceSeq =
+      tracker === undefined ? 0 : Number(tracker.last_device_seq);
+
+    if (deviceSeq <= lastDeviceSeq) {
+      throw new OfflineLedgerVerificationError(
+        deviceSeq < lastDeviceSeq ? 'DEVICE_SEQ_GAP' : 'DEVICE_SEQ_REPLAY',
+      );
+    }
+    if (deviceSeq !== lastDeviceSeq + 1) {
+      throw new OfflineLedgerVerificationError('DEVICE_SEQ_GAP');
     }
 
     await trx('ledger_action_receipts').insert({
@@ -380,6 +383,7 @@ export class SyncController {
         updated_at: new Date(),
       });
     }
+    return false;
   }
 
   private static async executePreparedAction(
@@ -388,13 +392,16 @@ export class SyncController {
   ): Promise<PostCommitAction | undefined> {
     const { idempotency_key, action_type, payload } = preparedAction.action;
     if (preparedAction.envelopeVersion === 'ledger-envelope-v1') {
-      await this.enforceVersionedDeviceAction(
+      const replayed = await this.enforceVersionedDeviceAction(
         trx,
         payload,
         idempotency_key,
         preparedAction.deviceId!,
         preparedAction.deviceSeq!,
       );
+      if (replayed) {
+        return undefined;
+      }
     }
     const isDuplicate = await IdempotencyRepository.checkAndRegisterKey(idempotency_key, trx);
     if (isDuplicate) {
@@ -445,7 +452,8 @@ export class SyncController {
       case 'TRIP_SETTLEMENT':
       case 'ORDER_STATUS_UPDATE':
       case 'DRIVER_LOCATION_UPDATE':
-      case 'DISPATCH_OFFER_RESPONSE': {
+      case 'DISPATCH_OFFER_RESPONSE':
+      case 'MILEAGE_DEDUCTION': {
         const tripId = String(payload.order_id ?? '');
         const driverId = typeof payload.driver_id === 'string' ? payload.driver_id : '';
         if (!tripId) {
@@ -460,6 +468,7 @@ export class SyncController {
           driverId,
           payload,
           trx,
+          ...(action_type === 'MILEAGE_DEDUCTION' ? [idempotency_key] : []),
         );
         break;
       }
@@ -473,6 +482,16 @@ export class SyncController {
 
     console.log(`[SyncController] ✓ Action ${idempotency_key} completed successfully.`);
     return postCommitAction;
+  }
+
+  private static getBatchSequenceBase(rows: IncomingLedgerRow[]): number {
+    const firstVersionedRow = [...rows]
+      .filter((row) => row.envelope_version === 'ledger-envelope-v1')
+      .sort((left, right) => left.id - right.id)[0];
+    const sequence = firstVersionedRow?.device_seq;
+    return Number.isSafeInteger(sequence) && Number(sequence) > 0
+      ? Number(sequence) - 1
+      : 0;
   }
 
   private static async runPostCommitActions(

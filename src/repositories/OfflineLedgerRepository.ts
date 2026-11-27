@@ -1,5 +1,6 @@
 import type { Knex } from 'knex';
 import { isVehicleTier } from '../services/DistanceEtaService';
+import { MileageTokenService } from '../services/MileageTokenService';
 
 export type OfflineLedgerActionType =
   | 'BOOKING_LOCK'
@@ -7,7 +8,8 @@ export type OfflineLedgerActionType =
   | 'TRIP_SETTLEMENT'
   | 'ORDER_STATUS_UPDATE'
   | 'DRIVER_LOCATION_UPDATE'
-  | 'DISPATCH_OFFER_RESPONSE';
+  | 'DISPATCH_OFFER_RESPONSE'
+  | 'MILEAGE_DEDUCTION';
 
 const DRIVER_ORDER_STATUSES = new Set(['en_route_pickup', 'in_trip', 'completed']);
 
@@ -31,6 +33,7 @@ interface LedgerAccountRow {
 
 interface OrderRow {
   order_id: string;
+  client_id: string;
   active_driver_id: string | null;
   status: string;
   requested_vehicle_tier?: string | null;
@@ -45,6 +48,7 @@ export class OfflineLedgerRepository {
     driverId: string,
     payload: Record<string, unknown>,
     trx: Knex.Transaction,
+    idempotencyKey?: string,
   ): Promise<void> {
     const now = new Date();
     const order = await trx('ride_orders')
@@ -227,6 +231,32 @@ export class OfflineLedgerRepository {
             updated_at: now,
           });
         }
+        return;
+      }
+
+      case 'MILEAGE_DEDUCTION': {
+        if (order.active_driver_id !== driverId) {
+          throw new Error('[OfflineLedgerRepository] Authenticated driver is not assigned to this order.');
+        }
+        const actualKm = payload.actual_km;
+        if (typeof actualKm !== 'number' && typeof actualKm !== 'string') {
+          throw new TypeError('[OfflineLedgerRepository] MILEAGE_DEDUCTION requires actual_km.');
+        }
+        if (payload.phase !== 'progress' && payload.phase !== 'complete') {
+          throw new TypeError('[OfflineLedgerRepository] MILEAGE_DEDUCTION requires phase progress or complete.');
+        }
+        if (!idempotencyKey) {
+          throw new TypeError('[OfflineLedgerRepository] MILEAGE_DEDUCTION requires an idempotency key.');
+        }
+        await MileageTokenService.applyMileageUsageInTransaction(trx, {
+          order_id: orderId,
+          client_id: order.client_id,
+          driver_id: driverId,
+          actual_km: actualKm,
+          phase: payload.phase,
+          idempotency_key: idempotencyKey,
+        });
+        return;
       }
     }
   }

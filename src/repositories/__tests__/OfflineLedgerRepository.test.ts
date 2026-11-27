@@ -1,5 +1,12 @@
+jest.mock('../../services/MileageTokenService', () => ({
+  MileageTokenService: {
+    applyMileageUsageInTransaction: jest.fn(),
+  },
+}));
+
 import type { Knex } from 'knex';
 import { OfflineLedgerRepository } from '../OfflineLedgerRepository';
+import { MileageTokenService } from '../../services/MileageTokenService';
 
 const ORDER_ID = '123e4567-e89b-42d3-a456-426614174001';
 const DRIVER_ID = '123e4567-e89b-42d3-a456-426614174002';
@@ -27,6 +34,7 @@ function createTransaction(
   };
   const order = {
     order_id: ORDER_ID,
+    client_id: '123e4567-e89b-42d3-a456-426614174008',
     active_driver_id: DRIVER_ID,
     status: orderStatus,
     requested_vehicle_tier: requestedVehicleTier,
@@ -126,6 +134,39 @@ function expectBalanced(entries: Array<{ entry_side: string; amount_minor: strin
 }
 
 describe('OfflineLedgerRepository financial postings', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (MileageTokenService.applyMileageUsageInTransaction as jest.Mock).mockResolvedValue({
+      deduction_id: 'deduction-1',
+    });
+  });
+
+  it('routes MileageDeduction through the caller transaction and preserves idempotency context', async () => {
+    const { trx } = createTransaction('in_trip');
+    const mileageInput = {
+      order_id: ORDER_ID,
+      client_id: '123e4567-e89b-42d3-a456-426614174008',
+      driver_id: DRIVER_ID,
+      actual_km: '4.125',
+      phase: 'progress' as const,
+      idempotency_key: 'mileage-deduction-1',
+    };
+
+    await OfflineLedgerRepository.apply(
+      'MILEAGE_DEDUCTION',
+      ORDER_ID,
+      DRIVER_ID,
+      { actual_km: mileageInput.actual_km, phase: mileageInput.phase },
+      trx,
+      mileageInput.idempotency_key,
+    );
+
+    expect(MileageTokenService.applyMileageUsageInTransaction).toHaveBeenCalledWith(
+      trx,
+      mileageInput,
+    );
+  });
+
   it('posts balanced client-to-escrow entries before locking a booking', async () => {
     const { trx, entries, updates } = createTransaction();
 

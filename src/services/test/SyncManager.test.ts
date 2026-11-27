@@ -32,6 +32,9 @@ jest.mock('expo-sqlite', () => {
     sync_status: string;
     previous_row_hash: string;
     row_signature: string;
+    device_id: string | null;
+    device_seq: number | null;
+    envelope_version: string | null;
   };
 
   const store: MockRow[] = [];
@@ -47,8 +50,11 @@ jest.mock('expo-sqlite', () => {
       ): Promise<{ changes: number; lastInsertRowId: number }> => {
         if (/INSERT OR IGNORE INTO offline_sync_queue/i.test(sql)) {
           const [idempotencyKey, orderId, actionType, payloadCompressed, createdAt,
-                 previousRowHash, rowSignature] =
-            params as [string, string, string, string, number, string, string];
+                 previousRowHash, rowSignature, deviceId, deviceSeq, envelopeVersion] =
+            params as [
+              string, string, string, string, number, string, string,
+              string | null, number | null, string | null,
+            ];
           if (store.some((r) => r.idempotency_key === idempotencyKey)) {
             return { changes: 0, lastInsertRowId: -1 };
           }
@@ -68,6 +74,9 @@ jest.mock('expo-sqlite', () => {
             sync_status: 'pending',
             previous_row_hash: previousRowHash,
             row_signature: rowSignature,
+            device_id: deviceId,
+            device_seq: deviceSeq,
+            envelope_version: envelopeVersion,
           });
           return { changes: 1, lastInsertRowId: nextId };
         }
@@ -124,10 +133,27 @@ jest.mock('expo-sqlite', () => {
     ),
 
     getFirstAsync: jest.fn().mockImplementation(
-      async (sql: string): Promise<{ row_signature: string } | null> => {
+      async (
+        sql: string,
+        ...params: unknown[]
+      ): Promise<{ row_signature: string } | { device_seq: number } | null> => {
         if (/SELECT row_signature FROM/i.test(sql)) {
           if (store.length === 0) return null;
           return { row_signature: store[store.length - 1].row_signature };
+        }
+        if (/SELECT device_seq FROM offline_sync_queue/i.test(sql)) {
+          const queryParams = params[0] as string[];
+          const deviceId = queryParams[0];
+          const row = store
+            .filter(
+              (entry) =>
+                entry.device_id === deviceId &&
+                entry.envelope_version === 'ledger-envelope-v1',
+            )
+            .sort((left, right) => (right.device_seq ?? 0) - (left.device_seq ?? 0))[0];
+          return row?.device_seq === null || row?.device_seq === undefined
+            ? null
+            : { device_seq: row.device_seq };
         }
         return null;
       },
@@ -501,6 +527,53 @@ describe('Phase 3 Ã¢â‚¬â€ connectivity: sms_only', () => {
       (r) => r.action_type === 'dispatch_offer_response',
     );
     expect(failedEntry?.sync_status).toBe('failed');
+  });
+});
+
+describe('MileageDeduction offline wire replay metadata', () => {
+  afterEach(() => resetMockStore());
+
+  it('sends the mileage action with its idempotency key and versioned device sequence over SMS', async () => {
+    resetMockStore();
+    await initDatabase();
+    await queueOfflineTransaction(
+      ORDER_E,
+      'mileage_deduction',
+      { actual_km: '5.250', phase: 'complete' },
+      DEVICE_SECRET,
+      'device-mileage',
+    );
+    const sentPayloads: Array<Record<string, unknown>> = [];
+    const manager = new SyncManager({
+      connectivityProbe: { getState: () => 'sms_only' },
+      httpsAdapter: makeHttpsAdapter(),
+      smsAdapter: {
+        async send(wireString): Promise<boolean> {
+          sentPayloads.push(
+            JSON.parse(utf8Decode(base45Decode(wireString))) as Record<string, unknown>,
+          );
+          return true;
+        },
+      },
+    });
+
+    const report = await manager.processOfflineQueue();
+
+    expect(report.synced_via_sms).toBe(0);
+    expect(report.retried).toBe(1);
+    expect(sentPayloads).toHaveLength(1);
+    expect(sentPayloads[0].idempotency_key).toBeTruthy();
+    expect(sentPayloads[0]).toMatchObject({
+      action_type: 'MILEAGE_DEDUCTION',
+      device_id: 'device-mileage',
+      device_seq: 1,
+      envelope_version: 'ledger-envelope-v1',
+      payload: {
+        actual_km: '5.250',
+        phase: 'complete',
+        order_id: ORDER_E,
+      },
+    });
   });
 });
 

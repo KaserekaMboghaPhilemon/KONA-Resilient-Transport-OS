@@ -148,6 +148,7 @@ const ACTION_CONFIG: Record<OfflineActionType, ActionConfig> = {
   order_status_update:     { label: 'STATUS',  color: PALETTE.purpleAccent, dimColor: PALETTE.purpleDim   },
   driver_location_update:  { label: 'LOCTN',   color: PALETTE.tealAccent,   dimColor: PALETTE.tealDim     },
   dispatch_offer_response: { label: 'OFFER',   color: PALETTE.orangeAccent, dimColor: PALETTE.orangeDim   },
+  mileage_deduction:       { label: 'MILEAGE', color: PALETTE.purpleAccent, dimColor: PALETTE.purpleDim   },
 };
 
 function getActionConfig(actionType: string): ActionConfig {
