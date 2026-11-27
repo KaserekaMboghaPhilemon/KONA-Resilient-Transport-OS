@@ -108,6 +108,85 @@ describe('GET /api/v1/telemetry/pickup-eta/:tripId', () => {
     });
     expect(response.body.sms_summary.length).toBeLessThanOrEqual(160);
     expect(response.body.base45_summary.length).toBeLessThan(160);
+    expect(response.body.ble_scan_policy).toMatchObject({
+      enabled: false,
+      disabled_reason: 'battery_unknown',
+      active_scan_duration_ms: expect.any(Number),
+      pause_interval_ms: expect.any(Number),
+      max_scan_cycles: expect.any(Number),
+    });
+  });
+
+  it('surfaces optional H3 accuracy and cue guidance without changing legacy summaries', async () => {
+    mockOrder.mockResolvedValue(
+      assignedOrder({
+        pickup_anchor_h3_cell: '8c28308280f1fff',
+        pickup_anchor_h3_res: 12,
+        pickup_accuracy_meters: '9.5',
+        pickup_landmark: 'Near the blue clinic',
+        voice_cue_code: 'TURN_LEFT',
+        voice_cue_text: 'Turn left at the clinic',
+      }),
+    );
+
+    const response = await request(app)
+      .get(`/api/v1/telemetry/pickup-eta/${TRIP_ID}`)
+      .set('Authorization', 'Bearer test-client');
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      pickup_anchor: {
+        h3_cell: '8c28308280f1fff',
+        h3_resolution: 12,
+        accuracy_meters: 9.5,
+      },
+      unmapped_pickup_guidance: {
+        status: 'gps_high_accuracy',
+      },
+      pickup_cues: {
+        app: {
+          pickup_landmark: 'Near the blue clinic',
+          voice_cue_code: 'TURN_LEFT',
+        },
+        sms: 'L:Near the blue clinic V:TURN_LEFT',
+        ussd: 'LANDMARK Near the blue clinic | CUE TURN_LEFT',
+      },
+      ble_scan_policy: { enabled: false },
+    });
+    expect(response.body.sms_summary).not.toContain('blue clinic');
+    expect(response.body.ussd_summary).not.toContain('blue clinic');
+  });
+
+  it('surfaces an H3-only fallback when pickup coordinates are unavailable', async () => {
+    mockOrder.mockResolvedValue(
+      assignedOrder({
+        pickup_latitude: null,
+        pickup_longitude: null,
+        pickup_location_updated_at: null,
+        pickup_anchor_h3_cell: '8d28308280f1fff',
+        pickup_anchor_h3_res: 13,
+        pickup_accuracy_meters: '75',
+      }),
+    );
+
+    const response = await request(app)
+      .get(`/api/v1/telemetry/pickup-eta/${TRIP_ID}`)
+      .set('Authorization', 'Bearer test-client');
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      status: 'stale',
+      pickup_anchor: {
+        h3_cell: '8d28308280f1fff',
+        h3_resolution: 13,
+        accuracy_meters: 75,
+      },
+      unmapped_pickup_guidance: {
+        status: 'h3_anchor_fallback',
+        guidance: expect.stringContaining('pickup grid anchor'),
+      },
+      ble_scan_policy: { enabled: false },
+    });
   });
 
   it('returns an explicit stale fallback when no driver telemetry is available', async () => {
@@ -128,6 +207,7 @@ describe('GET /api/v1/telemetry/pickup-eta/:tripId', () => {
       },
       sms_summary: 'PICKUP GPS STALE ETA N/A',
       ussd_summary: 'GPS STALE - ETA N/A',
+      ble_scan_policy: { enabled: false },
     });
   });
 

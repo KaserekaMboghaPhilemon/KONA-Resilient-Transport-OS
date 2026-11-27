@@ -119,6 +119,7 @@ describe('LastMeterPickupService', () => {
       const policy = getBleScanPolicy({
         ble_homing_active: true,
         pickup_distance_meters: BLE_HOMING_GATE_METERS - 0.1,
+        battery_percent: 50,
       });
 
       expect(policy).toMatchObject({
@@ -128,17 +129,20 @@ describe('LastMeterPickupService', () => {
         max_scan_cycles: BLE_SCAN_MAX_CYCLES,
         max_total_duration_ms: BLE_SCAN_MAX_TOTAL_DURATION_MS,
         duty_cycle_percent: 30,
+        disabled_reason: null,
       });
       expect(
         getBleScanPolicy({
           ble_homing_active: true,
           pickup_distance_meters: BLE_HOMING_GATE_METERS,
+          battery_percent: 50,
         }).enabled,
       ).toBe(false);
       expect(
         getBleScanPolicy({
           ble_homing_active: false,
           pickup_distance_meters: 10,
+          battery_percent: 50,
         }).enabled,
       ).toBe(false);
     });
@@ -160,6 +164,18 @@ describe('LastMeterPickupService', () => {
           battery_percent: BLE_LOW_BATTERY_CUTOFF_PERCENT,
         }).enabled,
       ).toBe(true);
+      expect(
+        getBleScanPolicy({
+          ble_homing_active: true,
+          pickup_distance_meters: 10,
+        }).enabled,
+      ).toBe(false);
+      expect(
+        getBleScanPolicy({
+          ble_homing_active: true,
+          pickup_distance_meters: 10,
+        }).disabled_reason,
+      ).toBe('battery_unknown');
     });
 
     it('rejects invalid scan inputs rather than widening scan bounds', () => {
@@ -188,6 +204,7 @@ describe('LastMeterPickupService', () => {
         {
           ble_homing_active: true,
           pickup_distance_meters: BLE_HOMING_GATE_METERS,
+          battery_percent: 50,
         },
         scanner,
       );
@@ -211,6 +228,7 @@ describe('LastMeterPickupService', () => {
           {
             ble_homing_active: true,
             pickup_distance_meters: 10,
+            battery_percent: 50,
           },
           scanner,
         );

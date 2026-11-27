@@ -6,6 +6,7 @@ import {
   type P2PLedgerAdapter,
   type RemoteLedgerRow,
 } from "../P2PSyncEngine";
+import type { BleRssiScanner } from "../LastMeterPickupService";
 
 function connectedPeer(
   peerId: string,
@@ -21,6 +22,44 @@ function connectedPeer(
 }
 
 describe("Sprint 19 - P2P mesh synchronization and emergency dispatch", () => {
+  it("runs pickup homing only inside the Area 6 50-meter gate", async () => {
+    const scanner: BleRssiScanner = {
+      scan: jest.fn().mockResolvedValue(-45),
+      stop: jest.fn(),
+    };
+    const mesh = new BluetoothMeshManager(scanner);
+
+    const nearResult = await mesh.runPickupHomingScan({
+      ble_homing_active: true,
+      pickup_distance_meters: 49.9,
+      battery_percent: 60,
+    });
+    const outsideResult = await mesh.runPickupHomingScan({
+      ble_homing_active: true,
+      pickup_distance_meters: 50,
+      battery_percent: 60,
+    });
+    const lowBatteryResult = await mesh.runPickupHomingScan({
+      ble_homing_active: true,
+      pickup_distance_meters: 10,
+      battery_percent: 10,
+    });
+    const unknownBatteryResult = await mesh.runPickupHomingScan({
+      ble_homing_active: true,
+      pickup_distance_meters: 10,
+    });
+
+    expect(nearResult).toMatchObject({
+      cycles_run: 1,
+      proximity_band: "<2m",
+    });
+    expect(outsideResult.cycles_run).toBe(0);
+    expect(lowBatteryResult.policy.enabled).toBe(false);
+    expect(unknownBatteryResult.policy.disabled_reason).toBe('battery_unknown');
+    expect(scanner.scan).toHaveBeenCalledTimes(1);
+    expect(scanner.stop).toHaveBeenCalledTimes(1);
+  });
+
   it("requests the missing ledger range from a peer handshake", async () => {
     const mesh = new BluetoothMeshManager();
     const sent: P2PFrame[] = [];

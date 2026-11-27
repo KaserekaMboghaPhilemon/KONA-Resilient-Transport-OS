@@ -1,10 +1,39 @@
 import type { PeerNode, P2PFrame } from "../types/p2p";
+import {
+  getBleScanPolicy,
+  runBoundedBleHomingScan,
+  type BleHomingScanResult,
+  type BleRssiScanner,
+  type BleScanPolicyInput,
+} from "./LastMeterPickupService";
 
 export type P2PFrameListener = (frame: P2PFrame) => void;
 
 export class BluetoothMeshManager {
   private readonly peers = new Map<string, PeerNode>();
   private readonly listeners = new Set<P2PFrameListener>();
+
+  constructor(private readonly pickupHomingScanner?: BleRssiScanner) {}
+
+  public async runPickupHomingScan(
+    input: BleScanPolicyInput,
+  ): Promise<BleHomingScanResult> {
+    const policy = getBleScanPolicy(input);
+    if (!policy.enabled) {
+      return {
+        policy,
+        cycles_run: 0,
+        timed_out: false,
+        proximity_band: "out_of_range",
+      };
+    }
+    if (!this.pickupHomingScanner) {
+      throw new Error(
+        "[BluetoothMeshManager] Pickup homing is enabled but no BLE scanner is configured.",
+      );
+    }
+    return runBoundedBleHomingScan(input, this.pickupHomingScanner);
+  }
 
   public registerPeer(peer: PeerNode): void {
     this.peers.set(peer.peerId, peer);

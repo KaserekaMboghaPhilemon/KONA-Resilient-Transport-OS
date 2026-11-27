@@ -17,6 +17,13 @@ import {
   type VehicleTier,
 } from '../services/DistanceEtaService';
 import {
+  formatPickupCues,
+  getBleScanPolicy,
+  getUnmappedPickupGuidance,
+  isValidPickupAnchor,
+  type PickupAnchorResolution,
+} from '../services/LastMeterPickupService';
+import {
   isRequestTimestampValid,
   REQUEST_CLOCK_SKEW_MS,
   telemetrySignaturePayload,
@@ -49,6 +56,12 @@ interface PickupEtaOrderRow {
   pickup_latitude: number | string | null;
   pickup_longitude: number | string | null;
   pickup_location_updated_at: Date | string | null;
+  pickup_anchor_h3_cell: string | null;
+  pickup_anchor_h3_res: number | string | null;
+  pickup_accuracy_meters: number | string | null;
+  pickup_landmark: string | null;
+  voice_cue_code: string | null;
+  voice_cue_text: string | null;
   terrain_type: string | null;
   terrain_factor: number | string | null;
   confirmed_vehicle_tier: string | null;
@@ -374,6 +387,12 @@ router.get(
           'ro.pickup_latitude',
           'ro.pickup_longitude',
           'ro.pickup_location_updated_at',
+          'ro.pickup_anchor_h3_cell',
+          'ro.pickup_anchor_h3_res',
+          'ro.pickup_accuracy_meters',
+          'ro.pickup_landmark',
+          'ro.voice_cue_code',
+          'ro.voice_cue_text',
           'ro.terrain_type',
           'ro.terrain_factor',
           'ro.confirmed_vehicle_tier',
@@ -438,11 +457,62 @@ router.get(
         terrain_factor:
           order.terrain_factor === null ? undefined : Number(order.terrain_factor),
       });
+      const hasPickupCoordinates =
+        clientLocation.latitude !== null &&
+        Number.isFinite(clientLocation.latitude) &&
+        clientLocation.longitude !== null &&
+        Number.isFinite(clientLocation.longitude);
+      const pickupAnchorResolution =
+        order.pickup_anchor_h3_res === null
+          ? null
+          : Number(order.pickup_anchor_h3_res);
+      const pickupAnchorIsValid = isValidPickupAnchor(
+        order.pickup_anchor_h3_cell,
+        pickupAnchorResolution,
+      );
+      const unmappedPickupGuidance = getUnmappedPickupGuidance({
+        has_coordinates: hasPickupCoordinates,
+        accuracy_meters:
+          order.pickup_accuracy_meters === null
+            ? undefined
+            : Number(order.pickup_accuracy_meters),
+        pickup_anchor: pickupAnchorIsValid
+          ? {
+              cell: order.pickup_anchor_h3_cell!,
+              resolution: pickupAnchorResolution as PickupAnchorResolution,
+            }
+          : null,
+      });
+      const pickupCues = formatPickupCues({
+        pickup_landmark: order.pickup_landmark,
+        voice_cue_code: order.voice_cue_code,
+        voice_cue_text: order.voice_cue_text,
+      });
+      const hasPickupCues =
+        pickupCues.app.pickup_landmark !== null ||
+        pickupCues.app.voice_cue_code !== null ||
+        pickupCues.app.voice_cue_text !== null;
+      const bleScanPolicy = getBleScanPolicy({
+        ble_homing_active: estimate.ble_homing_active,
+        pickup_distance_meters: estimate.pickup_distance_meters,
+      });
 
       res.setHeader('Cache-Control', 'no-store');
       res.status(200).json({
         status: estimate.is_stale ? 'stale' : 'ok',
         pickup_eta: estimate,
+        unmapped_pickup_guidance: unmappedPickupGuidance,
+        ble_scan_policy: bleScanPolicy,
+        ...(pickupAnchorIsValid
+          ? {
+              pickup_anchor: {
+                h3_cell: order.pickup_anchor_h3_cell,
+                h3_resolution: pickupAnchorResolution,
+                accuracy_meters: unmappedPickupGuidance.accuracy_meters,
+              },
+            }
+          : {}),
+        ...(hasPickupCues ? { pickup_cues: pickupCues } : {}),
         sms_summary: formatPickupEtaSms(estimate),
         base45_summary: encodePickupEtaBase45(estimate),
         ussd_summary: formatPickupEtaUssd(estimate),

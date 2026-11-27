@@ -51,6 +51,12 @@ export interface BleScanPolicyInput {
 
 export interface BleScanPolicy {
   enabled: boolean;
+  disabled_reason:
+    | 'homing_inactive'
+    | 'outside_homing_range'
+    | 'battery_unknown'
+    | 'low_battery'
+    | null;
   active_scan_duration_ms: number;
   pause_interval_ms: number;
   max_scan_cycles: number;
@@ -208,17 +214,20 @@ export function getBleScanPolicy(input: BleScanPolicyInput): BleScanPolicy {
     throw new RangeError('battery_percent must be between 0 and 100.');
   }
 
-  const batteryAllowsScanning =
-    input.battery_percent === undefined ||
-    input.battery_percent >= BLE_LOW_BATTERY_CUTOFF_PERCENT;
-  const enabled =
-    input.ble_homing_active &&
-    input.pickup_distance_meters !== null &&
-    input.pickup_distance_meters < BLE_HOMING_GATE_METERS &&
-    batteryAllowsScanning;
+  const disabledReason: BleScanPolicy['disabled_reason'] = !input.ble_homing_active
+    ? 'homing_inactive'
+    : input.pickup_distance_meters === null ||
+        input.pickup_distance_meters >= BLE_HOMING_GATE_METERS
+      ? 'outside_homing_range'
+      : input.battery_percent === undefined
+        ? 'battery_unknown'
+        : input.battery_percent < BLE_LOW_BATTERY_CUTOFF_PERCENT
+          ? 'low_battery'
+          : null;
 
   return {
-    enabled,
+    enabled: disabledReason === null,
+    disabled_reason: disabledReason,
     active_scan_duration_ms: BLE_SCAN_ACTIVE_DURATION_MS,
     pause_interval_ms: BLE_SCAN_PAUSE_INTERVAL_MS,
     max_scan_cycles: BLE_SCAN_MAX_CYCLES,
