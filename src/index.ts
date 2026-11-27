@@ -1,5 +1,6 @@
 import express from "express";
 import auditRouter from "./routes/audit";
+import communicationHubRouter from "./routes/communicationHub";
 import healthRouter from "./routes/health";
 import smsIntakeRouter from "./routes/smsIntake";
 import syncRouter from "./routes/sync";
@@ -41,6 +42,15 @@ export function createApp(): express.Express {
       process.env.NODE_ENV !== 'production' &&
       process.env.KONA_ALLOW_IN_MEMORY_RATE_LIMIT === 'true',
   }));
+  app.use("/api/v1/communications", rateLimit({
+    limit: 60,
+    windowSeconds: 60,
+    namespace: 'communication-hub',
+    redisUrl: process.env.REDIS_URL,
+    allowMemoryFallback:
+      process.env.NODE_ENV !== 'production' &&
+      process.env.KONA_ALLOW_IN_MEMORY_RATE_LIMIT === 'true',
+  }));
   app.use("/api/v1/telemetry", rateLimit({
     limit: 60,
     windowSeconds: 60,
@@ -53,6 +63,7 @@ export function createApp(): express.Express {
   app.use("/api/v1/audit", auditRouter);
   app.use("/api/v1/sms", smsIntakeRouter);
   app.use("/api/v1/sync", syncRouter);
+  app.use("/api/v1/communications", communicationHubRouter);
   app.use("/api/v1/telemetry", telemetryRouter);
 
   app.get("/", (_req, res) => {

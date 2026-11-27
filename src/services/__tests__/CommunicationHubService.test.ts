@@ -63,6 +63,19 @@ class MemoryCommunicationStore implements CommunicationHubStore {
       : null;
   }
 
+  async listThreads(viewer: ParticipantRef, limit: number): Promise<CommunicationThread[]> {
+    return [...this.threads.values()]
+      .filter((thread) =>
+        thread.participants.some(
+          (participant) =>
+            participant.id === viewer.id &&
+            participant.role === viewer.role &&
+            participant.leftAt === null,
+        ),
+      )
+      .slice(0, limit);
+  }
+
   async sendMessage(
     input: Parameters<CommunicationHubStore['sendMessage']>[0],
   ): Promise<CommunicationMessage> {
@@ -223,6 +236,7 @@ describe('CommunicationHubService', () => {
     await expect(service.getThread(first.threadId, driver)).resolves.toMatchObject({
       threadId: first.threadId,
     });
+    await expect(service.listThreads(driver)).resolves.toEqual([first]);
     await expect(service.getThread(first.threadId, { id: 'stranger', role: 'client' })).resolves.toBeNull();
     await expect(
       service.createThread({ ...input, title: 'different request' }),

@@ -138,6 +138,7 @@ export interface CommunicationHubStore {
     payloadSha256: string | null;
   }): Promise<CommunicationThread>;
   getThread(threadId: string, viewer: ParticipantRef): Promise<CommunicationThread | null>;
+  listThreads(viewer: ParticipantRef, limit: number): Promise<CommunicationThread[]>;
   sendMessage(input: {
     threadId: string;
     sender: ParticipantRef;
@@ -516,6 +517,35 @@ class KnexCommunicationHubStore implements CommunicationHubStore {
     return mapThread(row, participants);
   }
 
+  async listThreads(viewer: ParticipantRef, limit: number): Promise<CommunicationThread[]> {
+    const rows = (await this.db('communication_threads as thread')
+      .join('communication_participants as participant', 'participant.thread_id', 'thread.thread_id')
+      .where({
+        'participant.participant_id': viewer.id,
+        'participant.participant_role': viewer.role,
+      })
+      .whereNull('participant.left_at')
+      .orderBy('thread.updated_at', 'desc')
+      .limit(limit)
+      .select('thread.*')) as ThreadRow[];
+    if (rows.length === 0) return [];
+
+    const threadIds = rows.map((row) => row.thread_id);
+    const participantRows = (await this.db('communication_participants')
+      .whereIn('thread_id', threadIds)
+      .orderBy(['joined_at', 'participant_id'])
+      .select(['thread_id', 'participant_id', 'participant_role', 'joined_at', 'left_at'])) as Array<
+      ParticipantRow & { thread_id: string }
+    >;
+    const participantsByThread = new Map<string, ParticipantRow[]>();
+    for (const participant of participantRows) {
+      const current = participantsByThread.get(participant.thread_id) ?? [];
+      current.push(participant);
+      participantsByThread.set(participant.thread_id, current);
+    }
+    return rows.map((row) => mapThread(row, participantsByThread.get(row.thread_id) ?? []));
+  }
+
   async sendMessage(input: PreparedMessage): Promise<CommunicationMessage> {
     return this.db.transaction(async (trx) => {
       const existing = await trx('communication_messages')
@@ -605,6 +635,7 @@ class KnexCommunicationHubStore implements CommunicationHubStore {
         .onConflict(['sender_id', 'idempotency_key'])
         .ignore()
         .returning('*')) as MessageRow[];
+      const created = inserted.length > 0;
       if (!inserted[0]) {
         const racedMessage = await trx('communication_messages')
           .where({ sender_id: input.sender.id, idempotency_key: input.idempotencyKey })
@@ -620,6 +651,11 @@ class KnexCommunicationHubStore implements CommunicationHubStore {
           );
         }
         inserted = [racedMessage];
+      }
+      if (created) {
+        await trx('communication_threads')
+          .where({ thread_id: input.threadId })
+          .update({ updated_at: trx.fn.now() });
       }
       return mapMessage(inserted[0]);
     });
@@ -790,6 +826,13 @@ export class CommunicationHubService {
   async getThread(threadId: string, viewer: ParticipantRef): Promise<CommunicationThread | null> {
     const id = validateId(threadId, 'Thread id');
     return this.store.getThread(id, normalizeParticipant(viewer, 'Viewer'));
+  }
+
+  async listThreads(viewer: ParticipantRef, limit = 20): Promise<CommunicationThread[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+      throw new CommunicationHubError('Thread list limit must be from 1 to 50.', 'INVALID_INPUT');
+    }
+    return this.store.listThreads(normalizeParticipant(viewer, 'Viewer'), limit);
   }
 
   async sendMessage(input: SendMessageInput): Promise<SendMessageResult> {
