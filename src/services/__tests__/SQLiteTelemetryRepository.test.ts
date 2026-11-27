@@ -12,11 +12,12 @@ type InternalTelemetryRow = {
   longitude: number;
   speed: number | null;
   heading: number | null;
+  accuracy_meters: number | null;
   timestamp: number;
   is_synced: number;
 };
 
-function createMockDatabase(): {
+function createMockDatabase(initiallyHasAccuracyColumn = true): {
   db: SQLite.SQLiteDatabase;
   store: InternalTelemetryRow[];
   getLastExecSql: () => string;
@@ -24,10 +25,14 @@ function createMockDatabase(): {
   const store: InternalTelemetryRow[] = [];
   let nextId = 1;
   let lastExecSql = '';
+  let hasAccuracyColumn = initiallyHasAccuracyColumn;
 
   const db = {
     execAsync: jest.fn(async (sql: string) => {
       lastExecSql = sql;
+      if (sql.includes('ADD COLUMN accuracy_meters')) {
+        hasAccuracyColumn = true;
+      }
     }),
 
     runAsync: jest.fn(async (sql: string, params?: unknown[]) => {
@@ -40,6 +45,7 @@ function createMockDatabase(): {
           number,
           number | null,
           number | null,
+          number | null,
           number,
         ];
 
@@ -50,7 +56,8 @@ function createMockDatabase(): {
           longitude: typedParams[2],
           speed: typedParams[3],
           heading: typedParams[4],
-          timestamp: typedParams[5],
+          accuracy_meters: typedParams[5],
+          timestamp: typedParams[6],
           is_synced: 0,
         };
 
@@ -70,6 +77,9 @@ function createMockDatabase(): {
     }),
 
     getAllAsync: jest.fn(async (_sql: string, params?: unknown[]) => {
+      if (_sql.startsWith('PRAGMA table_info')) {
+        return hasAccuracyColumn ? [{ name: 'accuracy_meters' }] : [];
+      }
       const tripId = params?.[0] as string;
       const sorted = store
         .filter((row) => row.trip_id === tripId && row.is_synced === 0)
@@ -81,6 +91,7 @@ function createMockDatabase(): {
           longitude: row.longitude,
           speed: row.speed,
           heading: row.heading,
+          accuracy_meters: row.accuracy_meters,
           timestamp: row.timestamp,
         }));
       const limit = params?.[1];
@@ -114,6 +125,18 @@ describe('SQLiteTelemetryRepository', () => {
     const executedSql = getLastExecSql().toUpperCase();
     expect(executedSql).toContain('CREATE TABLE IF NOT EXISTS DRIVER_TELEMETRY_BUFFER');
     expect(executedSql).toContain('CREATE INDEX IF NOT EXISTS IDX_TELEMETRY_TRIP_ID');
+    expect(executedSql).toContain('ACCURACY_METERS REAL');
+  });
+
+  it('adds accuracy_meters to an existing offline telemetry table', async () => {
+    const { db } = createMockDatabase(false);
+    const repo = new SQLiteTelemetryRepository(db);
+
+    await repo.initialize();
+
+    expect(db.execAsync).toHaveBeenLastCalledWith(
+      'ALTER TABLE driver_telemetry_buffer ADD COLUMN accuracy_meters REAL;',
+    );
   });
 
   it('logPing writes rows and getUnsyncedPings returns them ordered by timestamp asc', async () => {
@@ -127,6 +150,7 @@ describe('SQLiteTelemetryRepository', () => {
         longitude: 36.8167,
         speed: 9.5,
         heading: 120,
+        accuracyMeters: 3.25,
         timestamp: 1700000003000,
       },
       {
@@ -135,6 +159,7 @@ describe('SQLiteTelemetryRepository', () => {
         longitude: 36.8168,
         speed: 10.2,
         heading: 121,
+        accuracyMeters: null,
         timestamp: 1700000001000,
       },
       {
@@ -143,6 +168,7 @@ describe('SQLiteTelemetryRepository', () => {
         longitude: 36.8169,
         speed: null,
         heading: null,
+        accuracyMeters: null,
         timestamp: 1700000002000,
       },
     ];
@@ -160,6 +186,8 @@ describe('SQLiteTelemetryRepository', () => {
       1700000003000,
     ]);
     expect(result.every((row) => row.tripId === 'trip-001')).toBe(true);
+    expect(result[2]?.accuracyMeters).toBe(3.25);
+    expect(result[0]?.accuracyMeters).toBeNull();
   });
 
   it('clearSyncedPings deletes batch ids and keeps non-target rows', async () => {

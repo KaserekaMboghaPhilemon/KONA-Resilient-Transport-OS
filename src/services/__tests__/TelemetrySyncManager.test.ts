@@ -452,6 +452,34 @@ describe('TelemetrySyncManager – Task 9.4 Periodic Daemon & Backoff', () => {
         );
       });
 
+      it('sends local accuracy as an optional HTTPS sidecar without changing Base45 points', async () => {
+        mockGetUnsyncedPings.mockResolvedValue([
+          {
+            id: 21,
+            tripId: 'trip-001',
+            latitude: 1.2,
+            longitude: 2.3,
+            speed: 4.5,
+            heading: null,
+            accuracyMeters: 4.25,
+            timestamp: Date.now(),
+          },
+        ]);
+        global.fetch = jest.fn().mockResolvedValue({
+          status: 200,
+          json: async () => ({ status: 'ok', acceptedPoints: 1 }),
+        }) as unknown as typeof fetch;
+
+        await TelemetrySyncManager.processTelemetrySync('trip-001');
+
+        const requestBody = JSON.parse(
+          (jest.mocked(global.fetch).mock.calls[0]?.[1] as RequestInit).body as string,
+        ) as Record<string, unknown>;
+        expect(requestBody.accuracy_meters).toEqual([4.25]);
+        expect(requestBody.payload_b45).toBe('MOCK_B45_PAYLOAD');
+        expect(mockClearSyncedPings).toHaveBeenCalledWith([21]);
+      });
+
       it('preserves local pings and propagates invalid acknowledgments for backoff', async () => {
         global.fetch = jest.fn().mockResolvedValue({
           status: 200,

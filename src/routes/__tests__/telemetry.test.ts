@@ -108,6 +108,42 @@ describe('POST /api/v1/telemetry/batch', () => {
     ]);
   });
 
+  it('accepts a signed accuracy sidecar while keeping telemetry points four-field', async () => {
+    const body = { ...createBatch(), accuracy_meters: [4.25] };
+    const response = await postBatch(body);
+
+    expect(response.status).toBe(200);
+    expect(mockInsert).toHaveBeenCalledWith([
+      expect.objectContaining({
+        latitude: 1.2,
+        longitude: 2.3,
+        speed: 4.5,
+        accuracy_meters: 4.25,
+      }),
+    ]);
+  });
+
+  it('rejects accuracy sidecars with mismatched counts or invalid values', async () => {
+    const body = createBatch();
+    expect(
+      (
+        await postBatch({
+          ...body,
+          accuracy_meters: [],
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await postBatch({
+          ...body,
+          accuracy_meters: [-1],
+        })
+      ).status,
+    ).toBe(400);
+    expect(mockInsert).not.toHaveBeenCalled();
+  });
+
   it('accepts a correctly signed timestamped canonical request', async () => {
     const response = await postBatch(createBatch(Date.now()));
     expect(response.status).toBe(200);

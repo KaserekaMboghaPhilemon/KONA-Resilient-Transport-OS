@@ -28,6 +28,7 @@ interface TelemetryPointRow {
   latitude: number;
   longitude: number;
   speed: number | null;
+  accuracy_meters: number | null;
   timestamp: number;
 }
 
@@ -77,6 +78,11 @@ function isTelemetryBatchBody(value: unknown): value is TelemetryBatchBody {
     typeof body.payload_b45 === 'string' &&
     typeof body.point_count === 'number' &&
     typeof body.idempotency_key === 'string' &&
+    (body.accuracy_meters === undefined ||
+      (Array.isArray(body.accuracy_meters) &&
+        body.accuracy_meters.every(
+          (accuracy) => accuracy === null || typeof accuracy === 'number',
+        ))) &&
     (body.request_timestamp === undefined ||
       typeof body.request_timestamp === 'number')
   );
@@ -126,9 +132,17 @@ function decodeTelemetryPayload(body: TelemetryBatchBody): TelemetryPointRow[] {
   ) {
     throw new TelemetryValidationError('Telemetry point count does not match the payload.');
   }
+  if (
+    body.accuracy_meters !== undefined &&
+    body.accuracy_meters.length !== pointStrings.length
+  ) {
+    throw new TelemetryValidationError(
+      'Telemetry accuracy count does not match the payload.',
+    );
+  }
 
   const now = Date.now();
-  return pointStrings.map((point): TelemetryPointRow => {
+  return pointStrings.map((point, index): TelemetryPointRow => {
     const fields = point.split(',');
     if (fields.length !== 4) {
       throw new TelemetryValidationError('Telemetry point must contain four fields.');
@@ -148,6 +162,8 @@ function decodeTelemetryPayload(body: TelemetryBatchBody): TelemetryPointRow[] {
     const longitude = Number(longitudeText);
     const speed = speedText === '' ? null : Number(speedText);
     const timestamp = Number(timestampText);
+    const accuracy =
+      body.accuracy_meters === undefined ? null : body.accuracy_meters[index] ?? null;
     if (
       !Number.isFinite(latitude) ||
       latitude < -90 ||
@@ -159,13 +175,22 @@ function decodeTelemetryPayload(body: TelemetryBatchBody): TelemetryPointRow[] {
         (!Number.isFinite(speed) ||
           speed < 0 ||
           speed > MAX_TELEMETRY_SPEED_METERS_PER_SECOND)) ||
+      (accuracy !== null &&
+        (!Number.isFinite(accuracy) || accuracy < 0 || accuracy > 100_000)) ||
       !Number.isSafeInteger(timestamp) ||
       timestamp < MIN_TELEMETRY_TIMESTAMP_MS ||
       timestamp > now + REQUEST_CLOCK_SKEW_MS
     ) {
       throw new TelemetryValidationError('Telemetry point is outside accepted bounds.');
     }
-    return { trip_id: body.trip_id, latitude, longitude, speed, timestamp };
+    return {
+      trip_id: body.trip_id,
+      latitude,
+      longitude,
+      speed,
+      accuracy_meters: accuracy,
+      timestamp,
+    };
   });
 }
 
@@ -203,7 +228,14 @@ export async function storeTelemetryBatch(
   }
 
   const pointRows = decodeTelemetryPayload(body);
-  const payloadHash = createHash('sha256').update(body.payload_b45).digest('hex');
+  const payloadHash = createHash('sha256')
+    .update(body.payload_b45)
+    .update(
+      body.accuracy_meters === undefined
+        ? ''
+        : `\naccuracy-v1\n${JSON.stringify(body.accuracy_meters)}`,
+    )
+    .digest('hex');
   return knex.transaction(async (trx) => {
     const assignedTrip = await trx('trips')
       .where({ order_id: body.trip_id, driver_id: driverId })

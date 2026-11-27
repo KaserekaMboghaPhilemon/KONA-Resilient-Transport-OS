@@ -45,4 +45,24 @@ describe('canonical request authentication', () => {
       `kona-request-v1\n${now}\nPOST\n/api/v1/telemetry/batch\ntrip\n2\nkey\nencoded`,
     );
   });
+
+  it('binds optional accuracy metadata without changing legacy payload signatures', () => {
+    const body = {
+      trip_id: 'trip',
+      point_count: 2,
+      idempotency_key: 'key',
+      payload_b45: 'encoded',
+      accuracy_meters: [4.5, null],
+    };
+
+    expect(telemetrySignaturePayload(body)).toBe(
+      'trip\n2\nkey\nencoded\naccuracy-v1\n[4.5,null]',
+    );
+    expect(
+      telemetrySignaturePayload({
+        ...body,
+        accuracy_meters: [5, null],
+      }),
+    ).not.toBe(telemetrySignaturePayload(body));
+  });
 });

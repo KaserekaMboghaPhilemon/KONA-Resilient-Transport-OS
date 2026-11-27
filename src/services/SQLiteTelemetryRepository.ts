@@ -7,6 +7,7 @@ export interface TelemetryPing {
   longitude: number;
   speed: number | null;
   heading: number | null;
+  accuracyMeters?: number | null;
   timestamp: number;
 }
 
@@ -17,6 +18,7 @@ interface TelemetryBufferRow {
   longitude: number;
   speed: number | null;
   heading: number | null;
+  accuracy_meters: number | null;
   timestamp: number;
 }
 
@@ -39,12 +41,22 @@ export class SQLiteTelemetryRepository {
         longitude REAL NOT NULL,
         speed REAL,
         heading REAL,
+        accuracy_meters REAL,
         timestamp INTEGER NOT NULL,
         is_synced INTEGER DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS idx_telemetry_trip_id
       ON driver_telemetry_buffer(trip_id);
     `);
+
+    const columns = await this.db.getAllAsync<{ name: string }>(
+      'PRAGMA table_info(driver_telemetry_buffer);',
+    );
+    if (!columns.some((column) => column.name === 'accuracy_meters')) {
+      await this.db.execAsync(
+        'ALTER TABLE driver_telemetry_buffer ADD COLUMN accuracy_meters REAL;',
+      );
+    }
   }
 
   /**
@@ -52,14 +64,15 @@ export class SQLiteTelemetryRepository {
    */
   async logPing(ping: TelemetryPing): Promise<void> {
     await this.db.runAsync(
-      `INSERT INTO driver_telemetry_buffer (trip_id, latitude, longitude, speed, heading, timestamp)
-       VALUES (?, ?, ?, ?, ?, ?);`,
+      `INSERT INTO driver_telemetry_buffer (trip_id, latitude, longitude, speed, heading, accuracy_meters, timestamp)
+       VALUES (?, ?, ?, ?, ?, ?, ?);`,
       [
         ping.tripId,
         ping.latitude,
         ping.longitude,
         ping.speed,
         ping.heading,
+        ping.accuracyMeters ?? null,
         ping.timestamp,
       ],
     );
@@ -76,7 +89,7 @@ export class SQLiteTelemetryRepository {
     const limitClause = limit === undefined ? '' : ' LIMIT ?';
     const params = limit === undefined ? [tripId] : [tripId, limit];
     const rows = await this.db.getAllAsync<TelemetryBufferRow>(
-      `SELECT id, trip_id, latitude, longitude, speed, heading, timestamp
+      `SELECT id, trip_id, latitude, longitude, speed, heading, accuracy_meters, timestamp
        FROM driver_telemetry_buffer
        WHERE trip_id = ? AND is_synced = 0
        ORDER BY timestamp ASC${limitClause};`,
@@ -90,6 +103,7 @@ export class SQLiteTelemetryRepository {
       longitude: row.longitude,
       speed: row.speed,
       heading: row.heading,
+      accuracyMeters: row.accuracy_meters,
       timestamp: row.timestamp,
     }));
   }

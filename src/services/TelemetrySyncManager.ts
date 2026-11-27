@@ -23,6 +23,7 @@ interface TelemetryBatchPayload {
   payload_b45: string;
   point_count: number;
   idempotency_key: string;
+  accuracy_meters?: Array<number | null>;
 }
 
 interface TelemetrySyncDependencies {
@@ -320,12 +321,16 @@ export class TelemetrySyncManager {
     );
 
     const networkState = await this.resolveConnectivityState();
+    const accuracyMeters = batch.some((ping) => ping.accuracyMeters != null)
+      ? batch.map((ping) => ping.accuracyMeters ?? null)
+      : undefined;
     const dispatched = await this.dispatchBatch(
       normalizedTripId,
       encodedPayload,
       batch.length,
       idempotencyKey,
       networkState,
+      accuracyMeters,
     );
 
     if (!dispatched) {
@@ -392,9 +397,16 @@ export class TelemetrySyncManager {
     pointCount: number,
     idempotencyKey: string,
     state: ConnectivityState,
+    accuracyMeters?: Array<number | null>,
   ): Promise<boolean> {
     if (state === 'internet') {
-      return this.dispatchViaHttps(tripId, encodedPayload, pointCount, idempotencyKey);
+      return this.dispatchViaHttps(
+        tripId,
+        encodedPayload,
+        pointCount,
+        idempotencyKey,
+        accuracyMeters,
+      );
     }
 
     if (state === 'sms_only' || state === 'none') {
@@ -409,6 +421,7 @@ export class TelemetrySyncManager {
     encodedPayload: string,
     pointCount: number,
     idempotencyKey: string,
+    accuracyMeters?: Array<number | null>,
   ): Promise<boolean> {
     const endpoint = `${(this.dependencies.apiBaseUrl ?? resolveApiBaseUrl()).replace(/\/$/, '')}/api/v1/telemetry/batch`;
 
@@ -417,6 +430,7 @@ export class TelemetrySyncManager {
       payload_b45: encodedPayload,
       point_count: pointCount,
       idempotency_key: idempotencyKey,
+      ...(accuracyMeters === undefined ? {} : { accuracy_meters: accuracyMeters }),
     };
 
     try {

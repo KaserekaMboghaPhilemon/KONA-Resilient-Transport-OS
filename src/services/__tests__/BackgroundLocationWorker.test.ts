@@ -18,7 +18,10 @@ jest.mock('expo-sqlite', () => ({
 }));
 
 jest.mock('../SQLiteTelemetryRepository', () => ({
-  SQLiteTelemetryRepository: jest.fn(),
+  SQLiteTelemetryRepository: jest.fn(() => ({
+    initialize: jest.fn().mockResolvedValue(undefined),
+    logPing: mockLogPing,
+  })),
 }));
 
 jest.mock('../../db/LocalDatabase', () => ({
@@ -36,6 +39,7 @@ import {
 import { BackgroundLocationWorker } from '../BackgroundLocationWorker';
 
 const mockPersistActiveTripId = jest.mocked(persistActiveTripId);
+const mockLogPing = jest.fn().mockResolvedValue(undefined);
 
 describe('BackgroundLocationWorker trip persistence', () => {
   beforeEach(() => {
@@ -86,5 +90,30 @@ describe('BackgroundLocationWorker trip persistence', () => {
       'trip-persisted',
     );
     expect(BackgroundLocationWorker.getActiveTripId()).toBe('trip-persisted');
+  });
+
+  it('preserves reported horizontal accuracy in the local telemetry ping', async () => {
+    mockLogPing.mockClear();
+    await BackgroundLocationWorker.persistLocations('trip-accuracy', [
+      {
+        coords: {
+          latitude: -1.2,
+          longitude: 36.8,
+          altitude: null,
+          accuracy: 6.5,
+          altitudeAccuracy: null,
+          heading: 90,
+          speed: 2,
+        },
+        timestamp: 1_800_000_000_000,
+      } as Location.LocationObject,
+    ]);
+
+    expect(mockLogPing).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tripId: 'trip-accuracy',
+        accuracyMeters: 6.5,
+      }),
+    );
   });
 });

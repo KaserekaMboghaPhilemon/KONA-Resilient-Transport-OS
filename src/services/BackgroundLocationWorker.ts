@@ -196,6 +196,7 @@ export class BackgroundLocationWorker {
       longitude: location.coords.longitude,
       speed: this.numberOrNull(location.coords.speed),
       heading: this.numberOrNull(location.coords.heading),
+      accuracyMeters: this.numberOrNull(location.coords.accuracy),
       timestamp:
         typeof location.timestamp === 'number'
           ? location.timestamp

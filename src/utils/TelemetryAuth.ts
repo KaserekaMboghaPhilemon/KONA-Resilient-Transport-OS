@@ -3,6 +3,7 @@ export interface TelemetryBatchBody {
   payload_b45: string;
   point_count: number;
   idempotency_key: string;
+  accuracy_meters?: Array<number | null>;
   request_timestamp?: number;
 }
 
@@ -48,12 +49,15 @@ export function canonicalRequestPayload(
 
 export function telemetrySignaturePayload(body: TelemetryBatchBody): string {
   const payload = `${body.trip_id}\n${body.point_count}\n${body.idempotency_key}\n${body.payload_b45}`;
-  return body.request_timestamp === undefined
+  const signedPayload = body.accuracy_meters === undefined
     ? payload
+    : `${payload}\naccuracy-v1\n${JSON.stringify(body.accuracy_meters)}`;
+  return body.request_timestamp === undefined
+    ? signedPayload
     : canonicalRequestPayload(
         body.request_timestamp,
         'POST',
         '/api/v1/telemetry/batch',
-        payload,
+        signedPayload,
       );
 }
