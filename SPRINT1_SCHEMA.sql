@@ -501,6 +501,112 @@ CREATE TABLE driver_auth_secrets (
     CHECK (length(trim(secret_key)) > 0)
 );
 
+CREATE TABLE communication_threads (
+    thread_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    thread_type VARCHAR(16) NOT NULL DEFAULT 'direct'
+        CHECK (thread_type IN ('direct', 'group')),
+    title VARCHAR(96) NULL,
+    created_by VARCHAR(128) NOT NULL CHECK (length(trim(created_by)) > 0),
+    create_idempotency_key VARCHAR(128) NULL,
+    creation_payload_sha256 VARCHAR(64) NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'closed')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (
+        (create_idempotency_key IS NULL AND creation_payload_sha256 IS NULL)
+        OR (create_idempotency_key IS NOT NULL AND creation_payload_sha256 IS NOT NULL)
+    ),
+    UNIQUE (created_by, create_idempotency_key)
+);
+
+CREATE INDEX ix_communication_threads_creator_created
+    ON communication_threads (created_by, created_at DESC);
+
+CREATE TABLE communication_participants (
+    participant_row_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    thread_id UUID NOT NULL REFERENCES communication_threads(thread_id) ON DELETE CASCADE,
+    participant_id VARCHAR(128) NOT NULL CHECK (length(trim(participant_id)) > 0),
+    participant_role VARCHAR(32) NOT NULL CHECK (length(trim(participant_role)) > 0),
+    joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    left_at TIMESTAMPTZ NULL,
+    CHECK (left_at IS NULL OR left_at >= joined_at),
+    UNIQUE (thread_id, participant_id, participant_role)
+);
+
+CREATE INDEX ix_communication_participants_member
+    ON communication_participants (participant_id, participant_role, thread_id)
+    WHERE left_at IS NULL;
+
+CREATE TABLE communication_messages (
+    message_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    thread_id UUID NOT NULL REFERENCES communication_threads(thread_id) ON DELETE CASCADE,
+    message_type VARCHAR(16) NOT NULL DEFAULT 'text'
+        CHECK (message_type IN ('text', 'voice_note', 'call_signal')),
+    channel VARCHAR(16) NOT NULL CHECK (channel IN ('app', 'sms', 'ussd', 'ble')),
+    sender_id VARCHAR(128) NOT NULL CHECK (length(trim(sender_id)) > 0),
+    sender_role VARCHAR(32) NOT NULL CHECK (length(trim(sender_role)) > 0),
+    recipient_id VARCHAR(128) NULL,
+    recipient_role VARCHAR(32) NULL,
+    idempotency_key VARCHAR(128) NOT NULL CHECK (length(trim(idempotency_key)) > 0),
+    payload_sha256 VARCHAR(64) NOT NULL,
+    body TEXT NULL,
+    low_bandwidth_summary VARCHAR(160) NULL,
+    delivered_at TIMESTAMPTZ NULL,
+    delivered_by VARCHAR(128) NULL,
+    read_at TIMESTAMPTZ NULL,
+    read_by VARCHAR(128) NULL,
+    voice_note_duration_seconds SMALLINT NULL,
+    voice_note_mime_type VARCHAR(64) NULL,
+    attachment_ref VARCHAR(256) NULL,
+    locale VARCHAR(35) NULL,
+    dialect_tag VARCHAR(35) NULL,
+    call_session_id UUID NULL,
+    masked_contact_ref VARCHAR(128) NULL,
+    call_state VARCHAR(16) NULL
+        CHECK (call_state IS NULL OR call_state IN ('initiated', 'ringing', 'connected', 'ended', 'fallback')),
+    fallback_channel VARCHAR(16) NULL
+        CHECK (fallback_channel IS NULL OR fallback_channel IN ('sms', 'ussd', 'none')),
+    fallback_summary VARCHAR(160) NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (
+        (recipient_id IS NULL AND recipient_role IS NULL)
+        OR (recipient_id IS NOT NULL AND recipient_role IS NOT NULL)
+    ),
+    CHECK (
+        message_type <> 'voice_note'
+        OR (
+            attachment_ref IS NOT NULL
+            AND voice_note_duration_seconds BETWEEN 1 AND 300
+            AND voice_note_mime_type LIKE 'audio/%'
+        )
+    ),
+    CHECK (
+        message_type <> 'call_signal'
+        OR (call_session_id IS NOT NULL AND masked_contact_ref IS NOT NULL AND call_state IS NOT NULL)
+    ),
+    CHECK (read_at IS NULL OR delivered_at IS NOT NULL)
+);
+
+CREATE INDEX ix_communication_messages_thread_created
+    ON communication_messages (thread_id, created_at, message_id);
+CREATE UNIQUE INDEX uq_communication_messages_sender_idempotency
+    ON communication_messages (sender_id, idempotency_key);
+
+CREATE TABLE communication_message_receipts (
+    message_id UUID NOT NULL REFERENCES communication_messages(message_id) ON DELETE CASCADE,
+    participant_id VARCHAR(128) NOT NULL CHECK (length(trim(participant_id)) > 0),
+    participant_role VARCHAR(32) NOT NULL,
+    delivered_at TIMESTAMPTZ NULL,
+    read_at TIMESTAMPTZ NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (message_id, participant_id, participant_role),
+    CHECK (read_at IS NULL OR delivered_at IS NOT NULL)
+);
+
+CREATE INDEX ix_communication_receipts_participant
+    ON communication_message_receipts (participant_id, participant_role, message_id);
+
 CREATE OR REPLACE FUNCTION set_row_updated_at()
 RETURNS TRIGGER
 LANGUAGE plpgsql
