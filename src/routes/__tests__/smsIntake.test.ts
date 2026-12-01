@@ -585,8 +585,9 @@ describe('smsIntake — POST /api/v1/sms/gateway-webhook', () => {
       expect(res.status).toBe(500);
       expect(res.body).toMatchObject({
         status: 'error',
-        message: 'Ledger pipeline offline',
+        message: 'An unexpected internal error occurred.',
       });
+      expect(JSON.stringify(res.body)).not.toContain('Ledger pipeline offline');
     });
 
     it('returns HTTP 401 when incoming signature does not match expected driver secret HMAC', async () => {

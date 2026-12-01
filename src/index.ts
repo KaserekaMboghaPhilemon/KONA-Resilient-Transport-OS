@@ -7,6 +7,7 @@ import smsIntakeRouter from "./routes/smsIntake";
 import syncRouter from "./routes/sync";
 import telemetryRouter from "./routes/telemetry";
 import { authenticateBearer } from "./middleware/authenticateBearer";
+import { globalErrorHandler, notFoundHandler } from "./middleware/errorHandler";
 import { rateLimit } from "./middleware/rateLimit";
 
 export function createApp(): express.Express {
@@ -80,6 +81,9 @@ export function createApp(): express.Express {
   app.get("/", (_req, res) => {
     res.json({ status: "success", message: "KONA Transport OS API is running" });
   });
+
+  app.use(notFoundHandler);
+  app.use(globalErrorHandler);
 
   return app;
 }

@@ -227,14 +227,11 @@ router.post(
         return;
       }
 
-      const message =
-        err instanceof Error ? err.message : 'An unexpected error occurred.';
-
       console.error('[smsIntake] Unhandled error in gateway-webhook handler:', err);
 
       res.status(500).json({
         status: 'error',
-        message,
+        message: 'An unexpected internal error occurred.',
       });
     }
   },
