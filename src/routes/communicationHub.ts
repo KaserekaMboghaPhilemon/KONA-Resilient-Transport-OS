@@ -52,8 +52,8 @@ function parseParticipant(value: unknown, name: string): ParticipantRef {
   if (!UUID_PATTERN.test(value.id)) {
     return invalidInput(`${name} id must be a UUID.`);
   }
-  if (value.role !== 'client' && value.role !== 'driver') {
-    return invalidInput(`${name} role must be client or driver.`);
+  if (value.role !== 'client' && value.role !== 'driver' && value.role !== 'guest') {
+    return invalidInput(`${name} role must be client, driver, or guest.`);
   }
   return { id: value.id, role: value.role };
 }
@@ -100,7 +100,9 @@ function actorFromRequest(request: Request): ParticipantRef {
   const identity = request.authIdentity;
   if (
     !identity ||
-    (identity.role !== 'client' && identity.role !== 'driver') ||
+    (identity.role !== 'client' &&
+      identity.role !== 'driver' &&
+      identity.role !== 'guest') ||
     !UUID_PATTERN.test(identity.userId)
   ) {
     throw new CommunicationRouteAuthError('Authentication required.');
@@ -240,6 +242,13 @@ async function defaultParticipantExists(participant: ParticipantRef): Promise<bo
       .first('driver_id');
     return Boolean(row);
   }
+  if (participant.role === 'guest') {
+    const row = await knex('guest_sessions')
+      .where({ guest_session_id: participant.id })
+      .where('expires_at', '>', new Date())
+      .first('guest_session_id');
+    return Boolean(row);
+  }
   return false;
 }
 
@@ -250,7 +259,7 @@ export function createCommunicationHubRouter(
   const service = options.service ?? new CommunicationHubService();
   const participantExists = options.participantExists ?? defaultParticipantExists;
 
-  router.use(authorizeRole({ allowedRoles: ['client', 'driver'] }));
+  router.use(authorizeRole({ allowedRoles: ['client', 'driver', 'guest'] }));
 
   router.post(
     '/threads',

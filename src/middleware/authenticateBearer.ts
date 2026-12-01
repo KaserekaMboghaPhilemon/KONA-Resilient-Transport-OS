@@ -7,6 +7,8 @@ import {
   type RevocationCache,
 } from '../services/AuthSessionService';
 
+const BEARER_ROLES = new Set(['guest', 'client', 'driver', 'admin', 'operator']);
+
 declare global {
   namespace Express {
     interface Request {
@@ -66,6 +68,13 @@ export function authenticateBearer(
         });
       }
       const identity = await service.verifyAccessToken(token);
+      if (!BEARER_ROLES.has(identity.role)) {
+        response.status(401).json({
+          status: 'error',
+          message: 'Access token is invalid or revoked.',
+        });
+        return;
+      }
       request.authIdentity = identity;
       response.locals.authIdentity = identity;
       next();

@@ -6,6 +6,7 @@ const DRIVER_ID = '123e4567-e89b-42d3-a456-426614174001';
 const TRIP_ID = '123e4567-e89b-42d3-a456-426614174002';
 const mockOrder = jest.fn();
 const mockLatestTelemetry = jest.fn();
+const mockGuestSession = jest.fn();
 const mockOrderQuery = {
   leftJoin: jest.fn().mockReturnThis(),
   select: jest.fn().mockReturnThis(),
@@ -17,9 +18,14 @@ const mockTelemetryQuery = {
   orderBy: jest.fn().mockReturnThis(),
   first: mockLatestTelemetry,
 };
+const mockGuestSessionQuery = {
+  where: jest.fn().mockReturnThis(),
+  first: mockGuestSession,
+};
 const mockKnex = jest.fn((table: string) => {
   if (table === 'ride_orders as ro') return mockOrderQuery;
   if (table === 'trip_telemetry_points') return mockTelemetryQuery;
+  if (table === 'guest_sessions') return mockGuestSessionQuery;
   return {};
 });
 
@@ -32,7 +38,15 @@ import telemetryRouter from '../telemetry';
 const app = express();
 app.use((req, _res, next) => {
   const authorization = req.header('authorization');
-  if (authorization === 'Bearer test-client') {
+  if (authorization === 'Bearer test-guest') {
+    req.authIdentity = {
+      userId: '123e4567-e89b-42d3-a456-426614174003',
+      role: 'guest',
+      deviceId: 'test-device',
+      familyId: 'test-family',
+      jti: 'test-guest-jti',
+    };
+  } else if (authorization === 'Bearer test-client') {
     req.authIdentity = {
       userId: CLIENT_ID,
       role: 'client',
@@ -86,6 +100,9 @@ describe('GET /api/v1/telemetry/pickup-eta/:tripId', () => {
       latitude: '0',
       longitude: '0',
       timestamp: Date.now(),
+    });
+    mockGuestSession.mockResolvedValue({
+      guest_session_id: '123e4567-e89b-42d3-a456-426614174003',
     });
   });
 
@@ -218,6 +235,24 @@ describe('GET /api/v1/telemetry/pickup-eta/:tripId', () => {
 
     expect(response.status).toBe(404);
     expect(mockLatestTelemetry).not.toHaveBeenCalled();
+  });
+
+  it('allows a guest only when its active unexpired session owns the order', async () => {
+    const response = await request(app)
+      .get(`/api/v1/telemetry/pickup-eta/${TRIP_ID}`)
+      .set('Authorization', 'Bearer test-guest');
+
+    expect(response.status).toBe(200);
+    expect(mockGuestSessionQuery.where).toHaveBeenCalledWith({
+      guest_session_id: '123e4567-e89b-42d3-a456-426614174003',
+      active_order_id: TRIP_ID,
+    });
+
+    mockGuestSession.mockResolvedValueOnce(undefined);
+    const unrelated = await request(app)
+      .get(`/api/v1/telemetry/pickup-eta/${TRIP_ID}`)
+      .set('Authorization', 'Bearer test-guest');
+    expect(unrelated.status).toBe(404);
   });
 
   it('requires an authenticated driver or client and validates trip IDs', async () => {

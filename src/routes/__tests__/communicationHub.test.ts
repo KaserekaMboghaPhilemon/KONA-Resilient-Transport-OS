@@ -20,6 +20,7 @@ jest.mock('../../database/knex', () => ({ knex: {} }));
 
 const client: ParticipantRef = { id: '10000000-0000-4000-8000-000000000001', role: 'client' };
 const driver: ParticipantRef = { id: '20000000-0000-4000-8000-000000000002', role: 'driver' };
+const guest: ParticipantRef = { id: '30000000-0000-4000-8000-000000000003', role: 'guest' };
 const createdAt = new Date('2026-11-27T12:00:00.000Z');
 
 const thread: CommunicationThread = {
@@ -138,7 +139,7 @@ function makeApp(
         options.role ??
         (authorization === 'Bearer driver-token' ? 'driver' : 'client');
       req.authIdentity = {
-        userId: role === 'driver' ? driver.id : client.id,
+        userId: role === 'driver' ? driver.id : role === 'guest' ? guest.id : client.id,
         role,
         deviceId: 'device-1',
         familyId: 'family-1',
@@ -182,6 +183,16 @@ describe('Communication Hub routes', () => {
       .set('Authorization', 'Bearer operator-token');
     expect(forbidden.status).toBe(403);
     expect(service.listThreads).not.toHaveBeenCalled();
+  });
+
+  it('allows an authenticated guest to access passenger communication threads', async () => {
+    const service = makeRouteService();
+    const response = await request(makeApp(service, { role: 'guest' }))
+      .get('/api/v1/communications/threads')
+      .set('Authorization', 'Bearer guest-token');
+
+    expect(response.status).toBe(200);
+    expect(service.listThreads).toHaveBeenCalledWith(guest, 20);
   });
 
   it('creates and lists only member threads using caller identity, with participant existence checks', async () => {

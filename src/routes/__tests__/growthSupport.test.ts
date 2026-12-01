@@ -180,6 +180,7 @@ function makeApp(
     const identities: Record<string, { userId: string; role: string }> = {
       'Bearer client-token': { userId: clientId, role: 'client' },
       'Bearer driver-token': { userId: driverId, role: 'driver' },
+      'Bearer guest-token': { userId: '90000000-0000-4000-8000-000000000009', role: 'guest' },
       'Bearer operator-token': { userId: operatorId, role: 'operator' },
       'Bearer admin-token': { userId: operatorId, role: 'admin' },
     };
@@ -231,6 +232,16 @@ describe('Growth and Support routes', () => {
       });
     expect(forbidden.status).toBe(403);
     expect(service.qualifyReferralReward).not.toHaveBeenCalled();
+  });
+
+  it('rejects guests from growth and referral routes', async () => {
+    const service = makeRouteService();
+    const response = await request(makeApp(service))
+      .get('/api/v1/growth-support/referrals/codes/KONA1234ABCD')
+      .set('Authorization', 'Bearer guest-token');
+
+    expect(response.status).toBe(403);
+    expect(service.lookupReferralCode).not.toHaveBeenCalled();
   });
 
   it('creates codes, attributes a referral to the authenticated user, and returns idempotent reward receipts', async () => {

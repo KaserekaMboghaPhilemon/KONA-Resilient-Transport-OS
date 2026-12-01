@@ -43,10 +43,30 @@ const mockSyncController = SyncController as jest.Mocked<typeof SyncController>;
 describe('POST /api/v1/sync/offline-batch', () => {
   const app: Application = express();
   app.use(express.json());
+  app.use((req, _res, next) => {
+    if (req.header('authorization') === 'Bearer guest-token') {
+      req.authIdentity = {
+        userId: '90000000-0000-4000-8000-000000000009',
+        role: 'guest',
+        deviceId: 'guest-device',
+        familyId: 'guest-family',
+        jti: 'guest-jti',
+      };
+    }
+    next();
+  });
   app.use('/api/v1/sync', syncRouter);
 
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('rejects a guest bearer on driver-only dispatch routes', async () => {
+    const response = await request(app)
+      .get('/api/v1/sync/dispatch-offers/123e4567-e89b-42d3-a456-426614174000')
+      .set('Authorization', 'Bearer guest-token');
+
+    expect(response.status).toBe(403);
   });
 
   it('accepts a single offline action using the controller action contract', async () => {

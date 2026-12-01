@@ -362,7 +362,7 @@ router.post(
 
 router.get(
   '/pickup-eta/:tripId',
-  authorizeRole({ allowedRoles: ['driver', 'client'] }),
+  authorizeRole({ allowedRoles: ['driver', 'client', 'guest'] }),
   async (req: Request, res: Response): Promise<void> => {
     const tripId = typeof req.params.tripId === 'string' ? req.params.tripId : '';
     if (!TRIP_ID_PATTERN.test(tripId)) {
@@ -401,10 +401,23 @@ router.get(
         .where('ro.order_id', tripId)
         .first<PickupEtaOrderRow>();
 
+      let guestOwnsOrder = false;
+      if (identity.role === 'guest' && order) {
+        const guestSession = await knex('guest_sessions')
+          .where({
+            guest_session_id: identity.userId,
+            active_order_id: tripId,
+          })
+          .where('expires_at', '>', new Date())
+          .first('guest_session_id');
+        guestOwnsOrder = Boolean(guestSession);
+      }
+
       const ownsOrder =
         order &&
         ((identity.role === 'driver' && order.active_driver_id === identity.userId) ||
-          (identity.role === 'client' && order.client_id === identity.userId));
+          (identity.role === 'client' && order.client_id === identity.userId) ||
+          (identity.role === 'guest' && guestOwnsOrder));
       if (!ownsOrder) {
         res.status(404).json({ status: 'error', message: 'Trip not found.' });
         return;

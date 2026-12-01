@@ -1,6 +1,6 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 
-export type KonaRole = 'admin' | 'operator' | 'driver' | 'client';
+export type KonaRole = 'admin' | 'operator' | 'driver' | 'client' | 'guest';
 
 export interface AuthorizeRoleOptions {
   allowedRoles: readonly KonaRole[];

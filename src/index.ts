@@ -1,4 +1,5 @@
 import express from "express";
+import accountsRouter from "./routes/accounts";
 import auditRouter from "./routes/audit";
 import communicationHubRouter from "./routes/communicationHub";
 import growthSupportRouter from "./routes/growthSupport";
@@ -71,6 +72,16 @@ export function createApp(): express.Express {
       process.env.NODE_ENV !== 'production' &&
       process.env.KONA_ALLOW_IN_MEMORY_RATE_LIMIT === 'true',
   }));
+  app.use("/api/v1/accounts", rateLimit({
+    limit: 30,
+    windowSeconds: 60,
+    namespace: 'accounts',
+    redisUrl: process.env.REDIS_URL,
+    allowMemoryFallback:
+      process.env.NODE_ENV !== 'production' &&
+      process.env.KONA_ALLOW_IN_MEMORY_RATE_LIMIT === 'true',
+  }));
+  app.use("/api/v1/accounts", accountsRouter);
   app.use("/api/v1/audit", auditRouter);
   app.use("/api/v1/sms", smsIntakeRouter);
   app.use("/api/v1/sync", syncRouter);

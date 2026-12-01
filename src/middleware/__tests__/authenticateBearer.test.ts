@@ -83,6 +83,29 @@ describe('authenticateBearer', () => {
     expect(verifyAccessToken).toHaveBeenCalledWith('valid-token');
   });
 
+  it('accepts guest bearer identities while rejecting unknown roles', async () => {
+    const guestIdentity = { ...identity, role: 'guest' };
+    const guestResult = await invokeMiddleware(
+      {
+        verifyAccessToken: jest.fn().mockResolvedValue(guestIdentity),
+      } as unknown as AuthSessionService,
+      'Bearer guest-token',
+    );
+    const unknownRoleResult = await invokeMiddleware(
+      {
+        verifyAccessToken: jest
+          .fn()
+          .mockResolvedValue({ ...identity, role: 'unknown' }),
+      } as unknown as AuthSessionService,
+      'Bearer unknown-role-token',
+    );
+
+    expect(guestResult.nextCalled).toBe(true);
+    expect(guestResult.identity?.role).toBe('guest');
+    expect(unknownRoleResult.status).toBe(401);
+    expect(unknownRoleResult.nextCalled).toBe(false);
+  });
+
   it('fails closed on malformed Authorization headers', async () => {
     const service = {
       verifyAccessToken: jest.fn(),
