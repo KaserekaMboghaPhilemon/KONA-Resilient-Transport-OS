@@ -5,6 +5,7 @@ import communityRouter from "./routes/community";
 import communicationHubRouter from "./routes/communicationHub";
 import growthSupportRouter from "./routes/growthSupport";
 import healthRouter from "./routes/health";
+import helplineRouter from "./routes/helpline";
 import smsIntakeRouter from "./routes/smsIntake";
 import syncRouter from "./routes/sync";
 import telemetryRouter from "./routes/telemetry";
@@ -91,8 +92,18 @@ export function createApp(): express.Express {
       process.env.NODE_ENV !== 'production' &&
       process.env.KONA_ALLOW_IN_MEMORY_RATE_LIMIT === 'true',
   }));
+  app.use("/api/v1/helpline", rateLimit({
+    limit: 60,
+    windowSeconds: 60,
+    namespace: 'helpline',
+    redisUrl: process.env.REDIS_URL,
+    allowMemoryFallback:
+      process.env.NODE_ENV !== 'production' &&
+      process.env.KONA_ALLOW_IN_MEMORY_RATE_LIMIT === 'true',
+  }));
   app.use("/api/v1/accounts", accountsRouter);
   app.use("/api/v1/community", communityRouter);
+  app.use("/api/v1/helpline", helplineRouter);
   app.use("/api/v1/audit", auditRouter);
   app.use("/api/v1/sms", smsIntakeRouter);
   app.use("/api/v1/sync", syncRouter);
