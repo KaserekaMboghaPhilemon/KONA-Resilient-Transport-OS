@@ -22,6 +22,31 @@ describe('DynamicTranslationService', () => {
     expect(service.listSupportedLanguages({ q: 'Yira' }).map((language) => language.code)).toContain('nnb');
     expect(service.listSupportedLanguages({ q: 'Lukonzo' }).map((language) => language.code)).toContain('nnb');
     expect(service.listSupportedLanguages({ q: 'Gĩkũyũ' }).map((language) => language.code)).toContain('ki');
+    expect(service.listSupportedLanguages({ country: 'SD' }).map((language) => language.code)).toEqual(
+      expect.arrayContaining(['ar', 'en', 'apd']),
+    );
+    expect(service.listSupportedLanguages({ country: 'SS' }).map((language) => language.code)).toEqual(
+      expect.arrayContaining(['en', 'pga', 'din', 'nus']),
+    );
+    for (const [search, code] of [
+      ['Dinka', 'din'],
+      ['Thuɔŋjäŋ', 'din'],
+      ['Nuer', 'nus'],
+      ['Juba Arabic', 'pga'],
+      ['Sudanese Arabic', 'apd'],
+    ]) {
+      expect(service.listSupportedLanguages({ q: search }).map((language) => language.code)).toContain(code);
+    }
+    const english = service.listSupportedLanguages({ q: 'English' })[0];
+    expect(english.countries).toEqual(expect.arrayContaining([
+      { iso2: 'SD', name: 'Sudan', flag: '🇸🇩' },
+      { iso2: 'SS', name: 'South Sudan', flag: '🇸🇸' },
+    ]));
+    const arabic = service.listSupportedLanguages({ q: 'العربية' })[0];
+    expect(arabic).toMatchObject({ code: 'ar', native_name: 'العربية' });
+    expect(arabic.countries).toEqual(
+      expect.arrayContaining([{ iso2: 'SD', name: 'Sudan', flag: '🇸🇩' }]),
+    );
     const kenyaLanguages = service.listSupportedLanguages({ country: 'KE' });
     for (const code of ['tuv', 'ki', 'luo', 'luy', 'kln', 'so']) {
       const language = kenyaLanguages.find((entry) => entry.code === code);
@@ -50,6 +75,10 @@ describe('DynamicTranslationService', () => {
       ['rw-RW', 'rw'],
       ['rn-BI', 'rn'],
       ['nnb-CD', 'nnb'],
+      ['apd-SD', 'apd'],
+      ['pga-SS', 'pga'],
+      ['din-SS', 'din'],
+      ['nus-SS', 'nus'],
     ] as const) {
       const bundle = service.getUiBundle(tag);
       expect(bundle.locale).toBe(locale);
@@ -60,6 +89,7 @@ describe('DynamicTranslationService', () => {
       expect(bundle.strings.community).toBeTruthy();
       expect(bundle.strings.helpline).toBeTruthy();
       expect(bundle.strings.validation_error).toBeTruthy();
+      expect(Object.values(bundle.strings).every((value) => typeof value === 'string')).toBe(true);
     }
   });
 
@@ -118,6 +148,7 @@ describe('DynamicTranslationService', () => {
     const service = new DynamicTranslationService({
       store: new InMemoryTranslationCacheStore(),
     });
+
     const translated = await service.translateText({
       text: 'Hello passenger',
       source_locale: 'en',
@@ -146,6 +177,25 @@ describe('DynamicTranslationService', () => {
         target_locale: 'en',
       }),
     ).rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
+  });
+
+  it('translates batches for Sudanese and South Sudanese regional locales', async () => {
+    const service = new DynamicTranslationService({
+      store: new InMemoryTranslationCacheStore(),
+    });
+    const results = await service.translateBatch({
+      items: [
+        { id: 'sudan', text: 'Safety update' },
+        { id: 'south-sudan', text: 'Passenger update' },
+      ],
+      source_locale: 'en',
+      target_locale: 'din-SS',
+    });
+
+    expect(results).toHaveLength(2);
+    expect(results.map((result) => result.id)).toEqual(['sudan', 'south-sudan']);
+    expect(results.every((result) => result.target_locale === 'din')).toBe(true);
+    expect(results.every((result) => result.fallback_used)).toBe(true);
   });
 
   it('validates missing text and unsupported target locales', async () => {

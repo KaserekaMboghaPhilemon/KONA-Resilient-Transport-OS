@@ -66,6 +66,44 @@ describe('i18n routes', () => {
     expect(kenya.body.languages.map((language: { code: string }) => language.code)).toEqual(
       expect.arrayContaining(['tuv', 'ki', 'luo', 'luy', 'kln', 'so', 'sw', 'en']),
     );
+    const sudan = await request(app)
+      .get('/api/v1/i18n/languages')
+      .query({ country: 'SD' });
+    const southSudan = await request(app)
+      .get('/api/v1/i18n/languages')
+      .query({ country: 'SS' });
+    expect(sudan.body.languages.map((language: { code: string }) => language.code)).toEqual(
+      expect.arrayContaining(['ar', 'en', 'apd']),
+    );
+    expect(southSudan.body.languages.map((language: { code: string }) => language.code)).toEqual(
+      expect.arrayContaining(['en', 'pga', 'din', 'nus']),
+    );
+    const sudanArabic = sudan.body.languages.find(
+      (language: { code: string }) => language.code === 'apd',
+    );
+    const southSudanDinka = southSudan.body.languages.find(
+      (language: { code: string }) => language.code === 'din',
+    );
+    expect(sudanArabic.countries).toEqual(
+      expect.arrayContaining([{ iso2: 'SD', name: 'Sudan', flag: '🇸🇩' }]),
+    );
+    expect(southSudanDinka.countries).toEqual(
+      expect.arrayContaining([{ iso2: 'SS', name: 'South Sudan', flag: '🇸🇸' }]),
+    );
+    for (const [searchTerm, expectedCode] of [
+      ['Dinka', 'din'],
+      ['Thuɔŋjäŋ', 'din'],
+      ['Nuer', 'nus'],
+      ['Juba Arabic', 'pga'],
+      ['Sudanese Arabic', 'apd'],
+    ]) {
+      const search = await request(app)
+        .get('/api/v1/i18n/languages')
+        .query({ q: searchTerm });
+      expect(search.status).toBe(200);
+      expect(search.body.total).toBeGreaterThan(0);
+      expect(search.body.languages.map((language: { code: string }) => language.code)).toContain(expectedCode);
+    }
     for (const alias of ['Kinande', 'Yira', 'Lukonzo']) {
       const search = await request(app)
         .get('/api/v1/i18n/languages')

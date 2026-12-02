@@ -150,6 +150,8 @@ const CD = { iso2: 'CD', name: 'Democratic Republic of the Congo', flag: '🇨�
 const SO = { iso2: 'SO', name: 'Somalia', flag: '🇸🇴' };
 const ET = { iso2: 'ET', name: 'Ethiopia', flag: '🇪🇹' };
 const DJ = { iso2: 'DJ', name: 'Djibouti', flag: '🇩🇯' };
+const SD = { iso2: 'SD', name: 'Sudan', flag: '🇸🇩' };
+const SS = { iso2: 'SS', name: 'South Sudan', flag: '🇸🇸' };
 const GB = { iso2: 'GB', name: 'United Kingdom', flag: '🇬🇧' };
 const US = { iso2: 'US', name: 'United States', flag: '🇺🇸' };
 const FR = { iso2: 'FR', name: 'France', flag: '🇫🇷' };
@@ -168,7 +170,7 @@ function countryList(...countries: LanguageCountry[]): LanguageCountry[] {
 }
 
 const SUPPORTED: LanguageMetadata[] = [
-  { code: 'en', english_name: 'English', native_name: 'English', aliases: ['English'], category: 'national_official', countries: countryList(KE, UG, RW, GB, US), has_custom_ui_bundle: true },
+  { code: 'en', english_name: 'English', native_name: 'English', aliases: ['English'], category: 'national_official', countries: countryList(KE, UG, RW, SD, SS, GB, US), has_custom_ui_bundle: true },
   { code: 'sw', english_name: 'Swahili', native_name: 'Kiswahili', aliases: ['Kiswahili'], category: 'national_official', countries: countryList(KE, TZ, UG, RW, BI, CD), has_custom_ui_bundle: true },
   { code: 'fr', english_name: 'French', native_name: 'Français', aliases: ['French'], category: 'national_official', countries: countryList(FR, RW, BI, CD, { iso2: 'CA', name: 'Canada', flag: '🇨🇦' }, { iso2: 'CM', name: 'Cameroon', flag: '🇨🇲' }, { iso2: 'CI', name: 'Côte d’Ivoire', flag: '🇨🇮' }, { iso2: 'SN', name: 'Senegal', flag: '🇸🇳' }, { iso2: 'ML', name: 'Mali', flag: '🇲🇱' }, { iso2: 'NE', name: 'Niger', flag: '🇳🇪' }, { iso2: 'BF', name: 'Burkina Faso', flag: '🇧🇫' }), has_custom_ui_bundle: true },
   { code: 'ln', english_name: 'Lingala', native_name: 'Lingála', aliases: ['Ngala'], category: 'regional_indigenous', countries: countryList(CD, { iso2: 'CG', name: 'Republic of the Congo', flag: '🇨🇬' }), has_custom_ui_bundle: true },
@@ -179,12 +181,16 @@ const SUPPORTED: LanguageMetadata[] = [
   { code: 'luy', english_name: 'Luhya', native_name: 'Luluhya', aliases: ['Lubukusu', 'Oluluyia', 'Bukusu'], category: 'regional_indigenous', countries: countryList(KE, UG), has_custom_ui_bundle: true },
   { code: 'kln', english_name: 'Kalenjin', native_name: 'Kalenjin', aliases: ['Nandi', 'Kipsigis', 'Keiyo', 'Marakwet'], category: 'regional_indigenous', countries: countryList(KE, UG), has_custom_ui_bundle: true },
   { code: 'so', english_name: 'Somali', native_name: 'Af-Soomaali', aliases: ['Somali'], category: 'national_official', countries: countryList(KE, SO, ET, DJ), has_custom_ui_bundle: false },
+  { code: 'apd', english_name: 'Sudanese Arabic', native_name: 'لهجة سودانية', aliases: ['Sudani', 'Sudanese Colloquial Arabic'], category: 'regional_indigenous', countries: countryList(SD), has_custom_ui_bundle: false },
+  { code: 'pga', english_name: 'Juba Arabic', native_name: 'Arabi Juba', aliases: ['South Sudanese Arabic', 'Bimbashi'], category: 'regional_indigenous', countries: countryList(SS), has_custom_ui_bundle: false },
+  { code: 'din', english_name: 'Dinka', native_name: 'Thuɔŋjäŋ', aliases: ['Jieng', 'Thuongjang'], category: 'regional_indigenous', countries: countryList(SS), has_custom_ui_bundle: false },
+  { code: 'nus', english_name: 'Nuer', native_name: 'Thok Naath', aliases: ['Naath'], category: 'regional_indigenous', countries: countryList(SS, ET), has_custom_ui_bundle: false },
   { code: 'rw', english_name: 'Kinyarwanda', native_name: 'Ikinyarwanda', aliases: ['Rwanda', 'Kinyarwanda'], category: 'national_official', countries: countryList(RW, UG, CD), has_custom_ui_bundle: true },
   { code: 'rn', english_name: 'Kirundi', native_name: 'Ikirundi', aliases: ['Rundi', 'Kirundi'], category: 'national_official', countries: countryList(BI, TZ), has_custom_ui_bundle: true },
   { code: 'nnb', english_name: 'Kinande / Yira / Lukonzo', native_name: 'Kinande / Ekiyira / Orukonzo', aliases: ['Kinande', 'Yira', 'Ekiyira', 'Lukonzo', 'Orukonzo', 'Konzo', 'Nande'], category: 'regional_indigenous', countries: countryList(CD, UG), has_custom_ui_bundle: true },
   { code: 'es', english_name: 'Spanish', native_name: 'Español', aliases: ['Castilian', 'Español'], category: 'national_official', countries: countryList(ES, { iso2: 'MX', name: 'Mexico', flag: '🇲🇽' }, { iso2: 'AR', name: 'Argentina', flag: '🇦🇷' }, { iso2: 'CO', name: 'Colombia', flag: '🇨🇴' }, { iso2: 'PE', name: 'Peru', flag: '🇵🇪' }, { iso2: 'CL', name: 'Chile', flag: '🇨🇱' }, { iso2: 'CU', name: 'Cuba', flag: '🇨🇺' }), has_custom_ui_bundle: false },
   { code: 'pt', english_name: 'Portuguese', native_name: 'Português', aliases: ['Portuguese'], category: 'national_official', countries: countryList(PT, BR, { iso2: 'AO', name: 'Angola', flag: '🇦🇴' }, { iso2: 'MZ', name: 'Mozambique', flag: '🇲🇿' }, { iso2: 'CV', name: 'Cape Verde', flag: '🇨🇻' }, { iso2: 'GW', name: 'Guinea-Bissau', flag: '🇬🇼' }), has_custom_ui_bundle: false },
-  { code: 'ar', english_name: 'Arabic', native_name: 'العربية', aliases: ['Arabic'], category: 'national_official', countries: countryList({ iso2: 'SA', name: 'Saudi Arabia', flag: '🇸🇦' }, { iso2: 'EG', name: 'Egypt', flag: '🇪🇬' }, { iso2: 'AE', name: 'United Arab Emirates', flag: '🇦🇪' }, { iso2: 'DZ', name: 'Algeria', flag: '🇩🇿' }, { iso2: 'MA', name: 'Morocco', flag: '🇲🇦' }, { iso2: 'IQ', name: 'Iraq', flag: '🇮🇶' }, { iso2: 'JO', name: 'Jordan', flag: '🇯🇴' }, { iso2: 'KW', name: 'Kuwait', flag: '🇰🇼' }, { iso2: 'QA', name: 'Qatar', flag: '🇶🇦' }, { iso2: 'OM', name: 'Oman', flag: '🇴🇲' }), has_custom_ui_bundle: false },
+  { code: 'ar', english_name: 'Arabic', native_name: 'العربية', aliases: ['Arabic'], category: 'national_official', countries: countryList({ iso2: 'SA', name: 'Saudi Arabia', flag: '🇸🇦' }, { iso2: 'EG', name: 'Egypt', flag: '🇪🇬' }, SD, { iso2: 'AE', name: 'United Arab Emirates', flag: '🇦🇪' }, { iso2: 'DZ', name: 'Algeria', flag: '🇩🇿' }, { iso2: 'MA', name: 'Morocco', flag: '🇲🇦' }, { iso2: 'IQ', name: 'Iraq', flag: '🇮🇶' }, { iso2: 'JO', name: 'Jordan', flag: '🇯🇴' }, { iso2: 'KW', name: 'Kuwait', flag: '🇰🇼' }, { iso2: 'QA', name: 'Qatar', flag: '🇶🇦' }, { iso2: 'OM', name: 'Oman', flag: '🇴🇲' }), has_custom_ui_bundle: false },
   { code: 'zh', english_name: 'Chinese', native_name: '中文', aliases: ['Mandarin', 'Putonghua'], category: 'national_official', countries: countryList(CN, { iso2: 'TW', name: 'Taiwan', flag: '🇹🇼' }, { iso2: 'SG', name: 'Singapore', flag: '🇸🇬' }), has_custom_ui_bundle: false },
   { code: 'hi', english_name: 'Hindi', native_name: 'हिन्दी', aliases: ['Hindi'], category: 'national_official', countries: countryList(IN, { iso2: 'FJ', name: 'Fiji', flag: '🇫🇯' }), has_custom_ui_bundle: false },
   { code: 'ru', english_name: 'Russian', native_name: 'Русский', aliases: ['Russian'], category: 'national_official', countries: countryList(RU, { iso2: 'BY', name: 'Belarus', flag: '🇧🇾' }, { iso2: 'KZ', name: 'Kazakhstan', flag: '🇰🇿' }), has_custom_ui_bundle: false },
@@ -555,8 +561,9 @@ export class DynamicTranslationService {
   } {
     const normalized = this.normalizeLocale(locale);
     const strings: Record<string, string> = {};
+    const localeOverrides = UI_BUNDLES[normalized] ?? {};
     for (const key of Object.keys(UI_BUNDLES.en)) {
-      strings[key] = UI_BUNDLES[normalized][key] ?? UI_BUNDLES.en[key];
+      strings[key] = localeOverrides[key] ?? UI_BUNDLES.en[key];
     }
     return { locale: normalized, version: '1.0.0', strings };
   }
