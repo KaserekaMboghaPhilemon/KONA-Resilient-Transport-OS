@@ -8,6 +8,12 @@ export interface MpesaDarajaConfig {
   passkey: string;
   callbackBaseUrl: string;
   webhookSecret: string;
+  b2cInitiatorName?: string;
+  b2cSecurityCredential?: string;
+  b2cResultUrl?: string;
+  b2cTimeoutUrl?: string;
+  b2cQueueTimeoutUrl?: string;
+  b2cApiVersion?: 'v1' | 'v3';
 }
 
 export interface MpesaHttpResponse {
@@ -32,6 +38,21 @@ export interface StkPushResult {
   checkout_request_id: string;
   merchant_request_id: string;
   customer_message?: string;
+  raw: Record<string, unknown>;
+}
+
+export interface InitiateB2cPayoutInput {
+  phone_e164: string;
+  amount_minor: number;
+  command_id: 'BusinessPayment' | 'SalaryPayment' | 'PromotionPayment';
+  remarks: string;
+  occasion?: string;
+}
+
+export interface B2cPayoutResult {
+  originator_conversation_id: string;
+  conversation_id: string;
+  response_description?: string;
   raw: Record<string, unknown>;
 }
 
@@ -191,6 +212,56 @@ export class MpesaDarajaClient {
     });
   }
 
+  async initiateB2cPayout(input: InitiateB2cPayoutInput): Promise<B2cPayoutResult> {
+    const config = this.getConfig();
+    const b2c = this.getB2cConfig(config);
+    if (!/^\+[1-9]\d{1,14}$/.test(input.phone_e164)) {
+      throw new TypeError('phone_e164 must be a valid E.164 number.');
+    }
+    if (!Number.isSafeInteger(input.amount_minor) || input.amount_minor <= 0) {
+      throw new TypeError('amount_minor must be a positive whole KES amount.');
+    }
+    if (
+      !['BusinessPayment', 'SalaryPayment', 'PromotionPayment'].includes(input.command_id)
+    ) {
+      throw new TypeError('command_id is not a supported Daraja B2C command.');
+    }
+    const result = await this.requestJson(
+      `/mpesa/b2c/${b2c.apiVersion}/paymentrequest`,
+      {
+        InitiatorName: b2c.initiatorName,
+        SecurityCredential: b2c.securityCredential,
+        CommandID: input.command_id,
+        Amount: input.amount_minor,
+        PartyA: config.shortcode,
+        PartyB: input.phone_e164.slice(1),
+        Remarks: input.remarks,
+        QueueTimeOutURL: b2c.queueTimeoutUrl,
+        TimeoutURL: b2c.timeoutUrl,
+        ResultURL: b2c.resultUrl,
+        Occasion: input.occasion ?? '',
+      },
+    );
+    const originatorId = result.OriginatorConversationID;
+    const conversationId = result.ConversationID;
+    if (
+      typeof originatorId !== 'string' ||
+      !originatorId ||
+      typeof conversationId !== 'string' ||
+      !conversationId
+    ) {
+      throw new Error('[MpesaDarajaClient] B2C response is missing conversation identifiers.');
+    }
+    return {
+      originator_conversation_id: originatorId,
+      conversation_id: conversationId,
+      ...(typeof result.ResponseDescription === 'string'
+        ? { response_description: result.ResponseDescription }
+        : {}),
+      raw: result,
+    };
+  }
+
   callbackUrl(path: string): string {
     const config = this.getConfig();
     let url: URL;
@@ -217,6 +288,76 @@ export class MpesaDarajaClient {
     const config = this.config ?? configFromEnvironment();
     assertConfig(config);
     return config;
+  }
+
+  private getB2cConfig(config: MpesaDarajaConfig): {
+    initiatorName: string;
+    securityCredential: string;
+    resultUrl: string;
+    timeoutUrl: string;
+    queueTimeoutUrl: string;
+    apiVersion: 'v1' | 'v3';
+  } {
+    const requiredB2cValue = (configured: string | undefined, envName: string): string => {
+      const value = configured?.trim() || process.env[envName]?.trim();
+      if (!value) {
+        throw new Error(`[MpesaDarajaClient] Required configuration ${envName} is missing.`);
+      }
+      return value;
+    };
+    const apiVersion =
+      config.b2cApiVersion ?? process.env.MPESA_B2C_API_VERSION?.trim() ?? 'v3';
+    if (apiVersion !== 'v1' && apiVersion !== 'v3') {
+      throw new Error('[MpesaDarajaClient] MPESA_B2C_API_VERSION must be v1 or v3.');
+    }
+    const resultUrl = this.safeProviderCallbackUrl(
+      requiredB2cValue(config.b2cResultUrl, 'MPESA_B2C_RESULT_URL'),
+      'MPESA_B2C_RESULT_URL',
+    );
+    const timeoutUrl = this.safeProviderCallbackUrl(
+      requiredB2cValue(config.b2cTimeoutUrl, 'MPESA_B2C_TIMEOUT_URL'),
+      'MPESA_B2C_TIMEOUT_URL',
+    );
+    const queueTimeoutUrl = this.safeProviderCallbackUrl(
+      requiredB2cValue(config.b2cQueueTimeoutUrl, 'MPESA_B2C_QUEUE_TIMEOUT_URL'),
+      'MPESA_B2C_QUEUE_TIMEOUT_URL',
+    );
+    return {
+      initiatorName: requiredB2cValue(
+        config.b2cInitiatorName,
+        'MPESA_B2C_INITIATOR_NAME',
+      ),
+      securityCredential: requiredB2cValue(
+        config.b2cSecurityCredential,
+        'MPESA_B2C_SECURITY_CREDENTIAL',
+      ),
+      resultUrl,
+      timeoutUrl,
+      queueTimeoutUrl,
+      apiVersion,
+    };
+  }
+
+  private safeProviderCallbackUrl(value: string, label: string): string {
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      throw new Error(`[MpesaDarajaClient] ${label} is invalid.`);
+    }
+    const normalized = url.toString().toLowerCase();
+    if (BLOCKED_CALLBACK_SUBSTRINGS.some((substring) => normalized.includes(substring))) {
+      throw new Error(`[MpesaDarajaClient] ${label} contains a blocked provider substring.`);
+    }
+    const config = this.getConfig();
+    if (
+      (config.environment === 'production' && url.protocol !== 'https:') ||
+      (url.protocol !== 'https:' && url.protocol !== 'http:')
+    ) {
+      throw new Error(`[MpesaDarajaClient] ${label} must use HTTPS in production.`);
+    }
+    url.searchParams.set('token', config.webhookSecret);
+    return url.toString();
   }
 
   private baseUrl(): string {

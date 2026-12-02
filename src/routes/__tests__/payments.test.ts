@@ -58,6 +58,10 @@ function createService() {
         ResultDesc: 'Processed',
         MpesaReceiptNumber: 'ROUTE123',
       }),
+      initiateB2cPayout: jest.fn().mockResolvedValue({
+        originator_conversation_id: 'route-originator-1',
+        conversation_id: 'route-conversation-1',
+      }),
     },
   });
 }
@@ -198,5 +202,91 @@ describe('payment routes', () => {
     expect(validation.body).toEqual({ ResultCode: '0', ResultDesc: 'Accepted' });
     expect(confirmation.status).toBe(200);
     expect(confirmation.body).toEqual({ ResultCode: '0', ResultDesc: 'Accepted' });
+  });
+
+  it('creates B2C payouts, enforces driver ownership, and accepts verified result callbacks', async () => {
+    const app = createApp(createService());
+    const created = await request(app)
+      .post('/api/v1/payments/payouts/b2c')
+      .set('Authorization', 'Bearer driver')
+      .set('Idempotency-Key', 'route-payout-1')
+      .send({ phone_e164: '+254712345678', amount_minor: 1200 });
+    expect(created.status).toBe(201);
+    expect(created.body.payout).toMatchObject({
+      driver_id: DRIVER_ID,
+      status: 'pending_provider',
+      conversation_id: 'route-conversation-1',
+    });
+
+    const owner = await request(app)
+      .get(`/api/v1/payments/payouts/${created.body.payout.payout_id}`)
+      .set('Authorization', 'Bearer driver');
+    const unrelated = await request(app)
+      .get(`/api/v1/payments/payouts/${created.body.payout.payout_id}`)
+      .set('Authorization', 'Bearer client');
+    expect(owner.status).toBe(200);
+    expect(unrelated.status).toBe(403);
+
+    const unauthorized = await request(app)
+      .post('/api/v1/payments/callbacks/b2c/result')
+      .send({ Result: { ConversationID: 'route-conversation-1', ResultCode: 0 } });
+    const accepted = await request(app)
+      .post('/api/v1/payments/callbacks/b2c/result')
+      .set('x-mpesa-webhook-secret', 'payment-test-secret')
+      .send({
+        Result: {
+          ConversationID: 'route-conversation-1',
+          ResultCode: 0,
+          ResultDesc: 'Success',
+          TransactionID: 'B2C-ROUTE-1',
+        },
+      });
+    expect(unauthorized.status).toBe(401);
+    expect(accepted.status).toBe(200);
+    expect(accepted.body).toEqual({ ResultCode: 0, ResultDesc: 'Accepted' });
+  });
+
+  it('supports authorized refunds and cash commission debt settlement routes', async () => {
+    const service = createService();
+    const intent = await service.createStkPaymentIntent({
+      idempotency_key: 'route-refund-1',
+      purpose: 'trip_fare',
+      payer_id: CLIENT_ID,
+      payer_role: 'client',
+      payer_phone_e164: '+254712345678',
+      amount_minor: 300,
+    });
+    await service.processStkCallback({
+      checkout_request_id: intent.checkout_request_id!,
+      result_code: 0,
+      raw_payload: { ResultCode: 0 },
+    });
+    const app = createApp(service);
+    const forbiddenRefund = await request(app)
+      .post(`/api/v1/payments/intents/${intent.intent_id}/refund`)
+      .set('Authorization', 'Bearer client');
+    const refunded = await request(app)
+      .post(`/api/v1/payments/intents/${intent.intent_id}/refund`)
+      .set('Authorization', 'Bearer admin');
+
+    const accrued = await request(app)
+      .post('/api/v1/payments/cash-debts')
+      .set('Authorization', 'Bearer driver')
+      .send({
+        order_id: '123e4567-e89b-42d3-a456-426614174003',
+        gross_fare_minor: 1000,
+        commission_minor: 100,
+      });
+    const settled = await request(app)
+      .post(`/api/v1/payments/cash-debts/${accrued.body.debt.debt_id}/settle`)
+      .set('Authorization', 'Bearer driver')
+      .send({ amount_minor: 100 });
+
+    expect(forbiddenRefund.status).toBe(403);
+    expect(refunded.status).toBe(200);
+    expect(refunded.body.intent.status).toBe('refunded');
+    expect(accrued.status).toBe(201);
+    expect(settled.status).toBe(200);
+    expect(settled.body.debt).toMatchObject({ status: 'settled', settled_minor: 100 });
   });
 });

@@ -11,6 +11,7 @@ import {
 import {
   PaymentGatewayService,
   type C2bTransactionInput,
+  type DriverPayoutCommand,
   type PaymentIntentPurpose,
   type PaymentPayerRole,
 } from '../services/PaymentGatewayService';
@@ -21,6 +22,11 @@ const PURPOSES = [
   'mileage_topup',
   'wallet_topup',
   'enterprise_topup',
+] as const;
+const PAYOUT_COMMANDS = [
+  'BusinessPayment',
+  'SalaryPayment',
+  'PromotionPayment',
 ] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -55,6 +61,21 @@ function positiveInteger(value: unknown, field: string): number {
         : NaN;
   if (!Number.isSafeInteger(parsed) || parsed <= 0) {
     throw new HttpValidationError(400, 'VALIDATION_ERROR', `${field} must be a positive integer.`, {
+      field,
+    });
+  }
+  return parsed;
+}
+
+function nonNegativeInteger(value: unknown, field: string): number {
+  const parsed =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && /^\d+$/.test(value)
+        ? Number(value)
+        : NaN;
+  if (!Number.isSafeInteger(parsed) || parsed < 0) {
+    throw new HttpValidationError(400, 'VALIDATION_ERROR', `${field} must be a non-negative integer.`, {
       field,
     });
   }
@@ -163,6 +184,48 @@ function extractC2bTransaction(payload: Record<string, unknown>): C2bTransaction
   };
 }
 
+function extractB2cCallback(payload: Record<string, unknown>): {
+  originator_conversation_id?: string;
+  conversation_id?: string;
+  transaction_id?: string;
+  result_code?: number | string;
+  result_desc?: string;
+} {
+  const result = isRecord(payload.Result) ? payload.Result : payload;
+  const transactionParameters = isRecord(result.ResultParameters)
+    ? result.ResultParameters
+    : {};
+  const parameters = Array.isArray(transactionParameters.ResultParameter)
+    ? transactionParameters.ResultParameter
+    : [];
+  const transactionEntry = parameters.find(
+    (item) =>
+      isRecord(item) &&
+      ['TransactionID', 'TransactionReceipt'].includes(String(item.Key)),
+  );
+  const transactionId =
+    typeof result.TransactionID === 'string'
+      ? result.TransactionID
+      : isRecord(transactionEntry) && typeof transactionEntry.Value === 'string'
+        ? transactionEntry.Value
+        : undefined;
+  return {
+    ...(typeof result.OriginatorConversationID === 'string'
+      ? { originator_conversation_id: result.OriginatorConversationID }
+      : {}),
+    ...(typeof result.ConversationID === 'string'
+      ? { conversation_id: result.ConversationID }
+      : {}),
+    ...(transactionId ? { transaction_id: transactionId } : {}),
+    ...(typeof result.ResultCode === 'number' || typeof result.ResultCode === 'string'
+      ? { result_code: result.ResultCode }
+      : {}),
+    ...(typeof result.ResultDesc === 'string'
+      ? { result_desc: result.ResultDesc }
+      : {}),
+  };
+}
+
 export interface PaymentsRouterOptions {
   service?: Pick<
     PaymentGatewayService,
@@ -172,6 +235,14 @@ export interface PaymentsRouterOptions {
     | 'processStkCallback'
     | 'validateC2bTransaction'
     | 'confirmC2bTransaction'
+    | 'requestDriverPayout'
+    | 'getDriverPayout'
+    | 'processB2cResultCallback'
+    | 'processB2cTimeoutCallback'
+    | 'refundPaymentIntent'
+    | 'recordCashTripCommissionDebt'
+    | 'getCashCommissionDebt'
+    | 'settleCashCommissionDebt'
   >;
 }
 
@@ -235,6 +306,74 @@ export function createPaymentsRouter(
     },
   );
 
+  router.post(
+    '/intents/:intentId/refund',
+    authorizeRole({ allowedRoles: ['admin', 'operator'] }),
+    async (request, response) => {
+      const intent = await service.refundPaymentIntent(
+        requireUuid(request.params.intentId, 'intentId'),
+      );
+      response.status(200).json({ status: 'ok', intent });
+    },
+  );
+
+  router.post(
+    '/payouts/b2c',
+    authorizeRole({ allowedRoles: ['driver', 'admin', 'operator'] }),
+    async (request, response) => {
+      const body = requestBody(request);
+      const actor = identity(request);
+      const idempotencyKey = requireNonEmptyString(
+        request.header('Idempotency-Key'),
+        'Idempotency-Key',
+      );
+      const driverId =
+        actor.role === 'driver'
+          ? actor.id
+          : requireUuid(body.driver_id, 'driver_id');
+      const payout = await service.requestDriverPayout({
+        idempotency_key: idempotencyKey,
+        driver_id: driverId,
+        phone_e164: requireE164Phone(body.phone_e164, 'phone_e164'),
+        amount_minor: positiveInteger(body.amount_minor, 'amount_minor'),
+        ...(body.command_id === undefined
+          ? {}
+          : {
+              command_id: requireEnum(
+                body.command_id,
+                'command_id',
+                PAYOUT_COMMANDS,
+              ) as DriverPayoutCommand,
+            }),
+        currency:
+          body.currency === undefined
+            ? 'KES'
+            : requireNonEmptyString(body.currency, 'currency'),
+        ...(body.remarks === undefined
+          ? {}
+          : { remarks: requireNonEmptyString(body.remarks, 'remarks') }),
+        ...(body.occasion === undefined
+          ? {}
+          : { occasion: requireNonEmptyString(body.occasion, 'occasion') }),
+      });
+      response.status(201).json({ status: 'ok', payout });
+    },
+  );
+
+  router.get(
+    '/payouts/:payoutId',
+    authorizeRole({ allowedRoles: ['driver', 'admin', 'operator'] }),
+    async (request, response) => {
+      const actor = identity(request);
+      const payout = await service.getDriverPayout(
+        requireUuid(request.params.payoutId, 'payoutId'),
+        actor.id,
+        actor.role as PaymentPayerRole,
+      );
+      response.status(200).json({ status: 'ok', payout });
+    },
+  );
+
   router.post('/callbacks/stk', async (request, response) => {
     requireTrustedCallback(request);
     const body = callbackRecord(request.body);
@@ -258,6 +397,58 @@ export function createPaymentsRouter(
       await service.confirmC2bTransaction(extractC2bTransaction(body)),
     );
   });
+
+  router.post('/callbacks/b2c/result', async (request, response) => {
+    requireTrustedCallback(request);
+    await service.processB2cResultCallback(
+      extractB2cCallback(callbackRecord(request.body)),
+    );
+    response.status(200).json({ ResultCode: 0, ResultDesc: 'Accepted' });
+  });
+
+  router.post('/callbacks/b2c/timeout', async (request, response) => {
+    requireTrustedCallback(request);
+    await service.processB2cTimeoutCallback(
+      extractB2cCallback(callbackRecord(request.body)),
+    );
+    response.status(200).json({ ResultCode: 0, ResultDesc: 'Accepted' });
+  });
+
+  router.post(
+    '/cash-debts',
+    authorizeRole({ allowedRoles: ['driver', 'admin', 'operator'] }),
+    async (request, response) => {
+      const body = requestBody(request);
+      const actor = identity(request);
+      const driverId =
+        actor.role === 'driver'
+          ? actor.id
+          : requireUuid(body.driver_id, 'driver_id');
+      const debt = await service.recordCashTripCommissionDebt({
+        driver_id: driverId,
+        order_id: requireUuid(body.order_id, 'order_id'),
+        gross_fare_minor: positiveInteger(body.gross_fare_minor, 'gross_fare_minor'),
+        commission_minor: nonNegativeInteger(body.commission_minor, 'commission_minor'),
+      });
+      response.status(201).json({ status: 'ok', debt });
+    },
+  );
+
+  router.post(
+    '/cash-debts/:debtId/settle',
+    authorizeRole({ allowedRoles: ['driver', 'admin', 'operator'] }),
+    async (request, response) => {
+      const actor = identity(request);
+      const body = requestBody(request);
+      const debt = await service.settleCashCommissionDebt({
+        debt_id: requireUuid(request.params.debtId, 'debtId'),
+        amount_minor: positiveInteger(body.amount_minor, 'amount_minor'),
+        actor_id: actor.id,
+        actor_role: actor.role as PaymentPayerRole,
+      });
+      response.status(200).json({ status: 'ok', debt });
+    },
+  );
 
   return router;
 }

@@ -41,16 +41,34 @@ function stkResult(suffix: string) {
 function createService(options: {
   initiateStkPush?: jest.Mock;
   queryStkPushStatus?: jest.Mock;
+  initiateB2cPayout?: jest.Mock;
   onSuccessfulPayment?: jest.Mock;
+  beforeDriverPayout?: jest.Mock;
+  releaseDriverPayoutHold?: jest.Mock;
+  onPaymentRefund?: jest.Mock;
 } = {}) {
+  let payoutSequence = 0;
   return new PaymentGatewayService({
     store: new InMemoryPaymentGatewayStore(),
     darajaClient: {
       initiateStkPush: options.initiateStkPush ?? jest.fn().mockResolvedValue(stkResult('one')),
       queryStkPushStatus:
         options.queryStkPushStatus ?? jest.fn().mockResolvedValue({ ResultCode: '0' }),
+      initiateB2cPayout:
+        options.initiateB2cPayout ??
+        jest.fn(async () => {
+          payoutSequence += 1;
+          return {
+            originator_conversation_id: `originator-${payoutSequence}`,
+            conversation_id: `conversation-${payoutSequence}`,
+            raw: {},
+          };
+        }),
     },
     onSuccessfulPayment: options.onSuccessfulPayment,
+    beforeDriverPayout: options.beforeDriverPayout,
+    releaseDriverPayoutHold: options.releaseDriverPayoutHold,
+    onPaymentRefund: options.onPaymentRefund,
     clock: () => new Date(NOW),
   });
 }
@@ -128,6 +146,49 @@ describe('MpesaDarajaClient', () => {
         transaction_desc: 'Test',
       }),
     ).rejects.toThrow('blocked provider substring');
+  });
+
+  it('submits B2C payout requests with configured credentials and callback URLs', async () => {
+    const transport = jest.fn(async (_url: string, init?: RequestInit): Promise<MpesaHttpResponse> => {
+      if (init?.method === 'GET') {
+        return response({ access_token: 'b2c-token', expires_in: 3600 });
+      }
+      return response({
+        OriginatorConversationID: 'originator-1',
+        ConversationID: 'conversation-1',
+        ResponseDescription: 'Accepted',
+      });
+    });
+    const client = new MpesaDarajaClient({
+      config: {
+        ...config,
+        b2cInitiatorName: 'kona-initiator',
+        b2cSecurityCredential: 'encrypted-credential',
+        b2cResultUrl: 'https://kona.example.test/api/v1/payments/callbacks/b2c/result',
+        b2cTimeoutUrl: 'https://kona.example.test/api/v1/payments/callbacks/b2c/timeout',
+        b2cQueueTimeoutUrl: 'https://kona.example.test/api/v1/payments/callbacks/b2c/timeout',
+      },
+      transport,
+    });
+
+    await expect(
+      client.initiateB2cPayout({
+        phone_e164: '+254712345678',
+        amount_minor: 1200,
+        command_id: 'BusinessPayment',
+        remarks: 'Driver payout',
+      }),
+    ).resolves.toMatchObject({
+      originator_conversation_id: 'originator-1',
+      conversation_id: 'conversation-1',
+    });
+    expect(transport).toHaveBeenLastCalledWith(
+      'https://sandbox.safaricom.co.ke/mpesa/b2c/v3/paymentrequest',
+      expect.objectContaining({
+        method: 'POST',
+        body: expect.stringContaining('"SecurityCredential":"encrypted-credential"'),
+      }),
+    );
   });
 });
 
@@ -254,5 +315,125 @@ describe('PaymentGatewayService', () => {
         trans_amount: '0',
       }),
     ).toMatchObject({ ResultCode: 'C2B00013' });
+  });
+
+  it('initiates B2C payouts idempotently and releases a failed payout hold once', async () => {
+    const initiateB2cPayout = jest.fn().mockResolvedValue({
+      originator_conversation_id: 'originator-payout-1',
+      conversation_id: 'conversation-payout-1',
+    });
+    const beforeDriverPayout = jest.fn().mockResolvedValue(undefined);
+    const releaseDriverPayoutHold = jest.fn().mockResolvedValue(undefined);
+    const service = createService({
+      initiateB2cPayout,
+      beforeDriverPayout,
+      releaseDriverPayoutHold,
+    });
+    const input = {
+      idempotency_key: 'payout-key-1',
+      driver_id: '123e4567-e89b-42d3-a456-426614174001',
+      phone_e164: '+254712345678',
+      amount_minor: 1200,
+    };
+
+    const payout = await service.requestDriverPayout(input);
+    const replay = await service.requestDriverPayout(input);
+    expect(payout).toMatchObject({
+      status: 'pending_provider',
+      originator_conversation_id: 'originator-payout-1',
+      conversation_id: 'conversation-payout-1',
+    });
+    expect(replay.payout_id).toBe(payout.payout_id);
+    expect(initiateB2cPayout).toHaveBeenCalledTimes(1);
+    expect(beforeDriverPayout).toHaveBeenCalledTimes(1);
+
+    const callback = {
+      originator_conversation_id: 'originator-payout-1',
+      result_code: 1,
+      result_desc: 'Rejected',
+    };
+    const first = await service.processB2cResultCallback(callback);
+    const duplicate = await service.processB2cResultCallback(callback);
+    expect(first?.status).toBe('failed');
+    expect(duplicate?.status).toBe('failed');
+    expect(releaseDriverPayoutHold).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks successful payouts and releases holds on timeout callbacks', async () => {
+    const releaseDriverPayoutHold = jest.fn().mockResolvedValue(undefined);
+    const service = createService({ releaseDriverPayoutHold });
+    const successful = await service.requestDriverPayout({
+      idempotency_key: 'payout-success',
+      driver_id: '123e4567-e89b-42d3-a456-426614174001',
+      phone_e164: '+254712345678',
+      amount_minor: 500,
+    });
+    const result = await service.processB2cResultCallback({
+      conversation_id: successful.conversation_id,
+      result_code: 0,
+      transaction_id: 'B2C-RECEIPT-1',
+    });
+    expect(result).toMatchObject({
+      status: 'succeeded',
+      transaction_id: 'B2C-RECEIPT-1',
+    });
+
+    const timedOut = await service.requestDriverPayout({
+      idempotency_key: 'payout-timeout',
+      driver_id: '123e4567-e89b-42d3-a456-426614174001',
+      phone_e164: '+254712345678',
+      amount_minor: 600,
+    });
+    const timeoutResult = await service.processB2cTimeoutCallback({
+      originator_conversation_id: timedOut.originator_conversation_id,
+    });
+    expect(timeoutResult?.status).toBe('timed_out');
+    expect(releaseDriverPayoutHold).toHaveBeenCalledTimes(1);
+    expect(releaseDriverPayoutHold).toHaveBeenCalledWith(
+      expect.objectContaining({ payout_id: timedOut.payout_id }),
+      'provider_timeout',
+    );
+  });
+
+  it('refunds succeeded payment intents once and accrues/settles cash commission debt', async () => {
+    const onPaymentRefund = jest.fn().mockResolvedValue(undefined);
+    const service = createService({ onPaymentRefund });
+    const intent = await service.createStkPaymentIntent(stkInput('refund-intent'));
+    await service.processStkCallback({
+      checkout_request_id: intent.checkout_request_id!,
+      result_code: 0,
+      raw_payload: { ResultCode: 0 },
+    });
+    const refunded = await service.refundPaymentIntent(intent.intent_id);
+    const replay = await service.refundPaymentIntent(intent.intent_id);
+    expect(refunded.status).toBe('refunded');
+    expect(replay.status).toBe('refunded');
+    expect(onPaymentRefund).toHaveBeenCalledTimes(1);
+
+    const debtInput = {
+      driver_id: '123e4567-e89b-42d3-a456-426614174001',
+      order_id: '123e4567-e89b-42d3-a456-426614174003',
+      gross_fare_minor: 1000,
+      commission_minor: 100,
+    };
+    const debt = await service.recordCashTripCommissionDebt(debtInput);
+    const duplicateDebt = await service.recordCashTripCommissionDebt(debtInput);
+    expect(duplicateDebt.debt_id).toBe(debt.debt_id);
+    expect(
+      await service.settleCashCommissionDebt({
+        debt_id: debt.debt_id,
+        amount_minor: 40,
+        actor_id: debt.driver_id,
+        actor_role: 'driver',
+      }),
+    ).toMatchObject({ status: 'partially_settled', settled_minor: 40 });
+    expect(
+      await service.settleCashCommissionDebt({
+        debt_id: debt.debt_id,
+        amount_minor: 60,
+        actor_id: debt.driver_id,
+        actor_role: 'driver',
+      }),
+    ).toMatchObject({ status: 'settled', settled_minor: 100 });
   });
 });
