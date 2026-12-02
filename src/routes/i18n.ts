@@ -33,10 +33,42 @@ export function createI18nRouter(options: I18nRouterOptions = {}): ReturnType<ty
   const router = Router();
   const service = options.service ?? new DynamicTranslationService();
 
-  router.get('/languages', (_request, response) => {
+  router.get('/languages', (request, response) => {
+    const q =
+      request.query.q === undefined
+        ? undefined
+        : requireNonEmptyString(request.query.q, 'q');
+    const country =
+      request.query.country === undefined
+        ? undefined
+        : requireNonEmptyString(request.query.country, 'country');
+    const category =
+      request.query.category === undefined
+        ? undefined
+        : requireNonEmptyString(request.query.category, 'category');
+    if (
+      category !== undefined &&
+      category !== 'regional_indigenous' &&
+      category !== 'national_official'
+    ) {
+      throw new HttpValidationError(
+        400,
+        'VALIDATION_ERROR',
+        'category must be regional_indigenous or national_official.',
+        { field: 'category' },
+      );
+    }
+    const languages = service.listSupportedLanguages({
+      ...(q !== undefined ? { q } : {}),
+      ...(country !== undefined ? { country } : {}),
+      ...(category !== undefined
+        ? { category: category as 'regional_indigenous' | 'national_official' }
+        : {}),
+    });
     response.status(200).json({
       status: 'ok',
-      languages: service.listSupportedLanguages(),
+      total: languages.length,
+      languages,
     });
   });
 

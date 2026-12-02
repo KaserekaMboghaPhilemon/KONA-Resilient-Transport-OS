@@ -54,13 +54,29 @@ describe('i18n routes', () => {
 
     const languages = await request(app).get('/api/v1/i18n/languages');
     expect(languages.status).toBe(200);
-    expect(languages.body.languages.map((language: { code: string }) => language.code)).toEqual([
-      'en',
-      'sw',
-      'fr',
-      'ln',
-      'lg',
-    ]);
+    expect(languages.body.languages.map((language: { code: string }) => language.code)).toEqual(
+      expect.arrayContaining(['en', 'sw', 'fr', 'ln', 'lg', 'tuv', 'ki', 'luo', 'luy', 'kln', 'so', 'rw', 'rn', 'nnb']),
+    );
+    expect(languages.body.total).toBeGreaterThan(50);
+
+    const kenya = await request(app)
+      .get('/api/v1/i18n/languages')
+      .query({ country: 'KE' });
+    expect(kenya.status).toBe(200);
+    expect(kenya.body.languages.map((language: { code: string }) => language.code)).toEqual(
+      expect.arrayContaining(['tuv', 'ki', 'luo', 'luy', 'kln', 'so', 'sw', 'en']),
+    );
+    for (const alias of ['Kinande', 'Yira', 'Lukonzo']) {
+      const search = await request(app)
+        .get('/api/v1/i18n/languages')
+        .query({ q: alias });
+      expect(search.status).toBe(200);
+      expect(search.body.languages.map((language: { code: string }) => language.code)).toContain('nnb');
+    }
+    const gikuyu = await request(app)
+      .get('/api/v1/i18n/languages')
+      .query({ q: 'Gĩkũyũ' });
+    expect(gikuyu.body.languages.map((language: { code: string }) => language.code)).toContain('ki');
 
     const bundle = await request(app)
       .get('/api/v1/i18n/bundle')
@@ -131,7 +147,7 @@ describe('i18n routes', () => {
     const unsupportedLocale = await request(app)
       .post('/api/v1/i18n/translate')
       .set('Authorization', 'Bearer client')
-      .send({ text: 'Hello', target_locale: 'de' });
+      .send({ text: 'Hello', target_locale: 'xx' });
     const oversizedBatch = await request(app)
       .post('/api/v1/i18n/translate')
       .set('Authorization', 'Bearer guest')

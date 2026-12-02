@@ -11,19 +11,45 @@ describe('DynamicTranslationService', () => {
       store: new InMemoryTranslationCacheStore(),
     });
 
-    expect(service.listSupportedLanguages().map((language) => language.code)).toEqual([
-      'en',
-      'sw',
-      'fr',
-      'ln',
-      'lg',
-    ]);
+    const languages = service.listSupportedLanguages();
+    expect(languages.map((language) => language.code)).toEqual(
+      expect.arrayContaining(['en', 'sw', 'fr', 'ln', 'lg', 'tuv', 'ki', 'luo', 'luy', 'kln', 'so', 'rw', 'rn', 'nnb']),
+    );
+    expect(service.listSupportedLanguages({ country: 'KE' }).map((language) => language.code)).toEqual(
+      expect.arrayContaining(['tuv', 'ki', 'luo', 'luy', 'kln', 'so', 'sw', 'en']),
+    );
+    expect(service.listSupportedLanguages({ q: 'Kinande' }).map((language) => language.code)).toContain('nnb');
+    expect(service.listSupportedLanguages({ q: 'Yira' }).map((language) => language.code)).toContain('nnb');
+    expect(service.listSupportedLanguages({ q: 'Lukonzo' }).map((language) => language.code)).toContain('nnb');
+    expect(service.listSupportedLanguages({ q: 'Gĩkũyũ' }).map((language) => language.code)).toContain('ki');
+    const kenyaLanguages = service.listSupportedLanguages({ country: 'KE' });
+    for (const code of ['tuv', 'ki', 'luo', 'luy', 'kln', 'so']) {
+      const language = kenyaLanguages.find((entry) => entry.code === code);
+      expect(language?.countries).toEqual(
+        expect.arrayContaining([{ iso2: 'KE', name: 'Kenya', flag: '🇰🇪' }]),
+      );
+    }
+    const rw = service.listSupportedLanguages({ q: 'Kinyarwanda' })[0];
+    expect(rw.countries).toEqual(expect.arrayContaining([{ iso2: 'RW', name: 'Rwanda', flag: '🇷🇼' }]));
+    const rn = service.listSupportedLanguages({ q: 'Kirundi' })[0];
+    expect(rn.countries).toEqual(expect.arrayContaining([{ iso2: 'BI', name: 'Burundi', flag: '🇧🇮' }]));
+    const nnb = service.listSupportedLanguages({ q: 'Kinande' })[0];
+    expect(nnb.countries).toEqual(expect.arrayContaining([
+      { iso2: 'CD', name: 'Democratic Republic of the Congo', flag: '🇨🇩' },
+      { iso2: 'UG', name: 'Uganda', flag: '🇺🇬' },
+    ]));
     for (const [tag, locale] of [
       ['en-US', 'en'],
       ['sw-KE', 'sw'],
       ['fr-CD', 'fr'],
       ['ln', 'ln'],
       ['lg', 'lg'],
+      ['tuv-KE', 'tuv'],
+      ['ki-KE', 'ki'],
+      ['luo-KE', 'luo'],
+      ['rw-RW', 'rw'],
+      ['rn-BI', 'rn'],
+      ['nnb-CD', 'nnb'],
     ] as const) {
       const bundle = service.getUiBundle(tag);
       expect(bundle.locale).toBe(locale);
@@ -130,7 +156,7 @@ describe('DynamicTranslationService', () => {
       service.translateText({ text: '  ', target_locale: 'sw' }),
     ).rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
     await expect(
-      service.translateText({ text: 'Hello', target_locale: 'de' }),
+      service.translateText({ text: 'Hello', target_locale: 'xx' }),
     ).rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
   });
 });
