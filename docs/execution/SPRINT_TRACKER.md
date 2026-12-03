@@ -2,18 +2,21 @@
 
 ## Sprint 0: Contract freeze and architecture
 
-- [ ] Baseline route audit reviewed
-- [ ] Shared endpoint registry accepted
+- [x] Baseline route audit reviewed
+- [x] Shared endpoint registry created
+- [x] Shared Core types/endpoints/idempotency/errors created
+- [ ] Mobile and web implementation shells confirmed
 - [ ] Auth/guest flow confirmed
 - [ ] OpenAPI or equivalent DTO source decision
 - [ ] Expo app shell and responsive web package split confirmed
 
 ## Sprint 1 / Slice FE-1: Foundation
 
-- [ ] Shared Core types and error normalizer
+- [x] Shared Core types and error normalizer
+- [x] Central endpoint constants
+- [x] Idempotency utilities
+- [x] Design tokens and component/accessibility specs
 - [ ] API client and bearer adapter
-- [ ] Idempotency utilities
-- [ ] Semantic design tokens
 - [ ] Mobile secure-store adapter
 
 ## Sprint 2 / Slice FE-2: Guest and account journeys
@@ -57,3 +60,12 @@
 - [ ] Contract test suites
 - [ ] Production environment matrix
 - [ ] Expo and web release builds
+
+## Blocked dependencies
+
+- `[AUDIT_DEPENDENCY]` Complete Expo app shell.
+- `[AUDIT_DEPENDENCY]` Responsive web portal package.
+- `[AUDIT_DEPENDENCY]` Public refresh/revoke HTTP contract.
+- `[AUDIT_DEPENDENCY]` OpenAPI or generated DTO source.
+- `[AUDIT_DEPENDENCY]` SQLite `retrying` state migration.
+- `[AUDIT_DEPENDENCY]` Full community/helpline DTO freeze.
