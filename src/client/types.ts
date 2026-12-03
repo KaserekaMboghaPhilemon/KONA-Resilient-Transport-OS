@@ -1,5 +1,6 @@
 export type KonaRole = 'guest' | 'client' | 'driver' | 'admin' | 'operator';
-export type SessionRole = Exclude<KonaRole, 'anonymous'>;
+export type PassengerGuestRole = 'passenger';
+export type SessionRole = KonaRole | PassengerGuestRole;
 
 export interface AuthIdentity {
   userId: string;
