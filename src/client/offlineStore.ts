@@ -89,6 +89,23 @@ export class OfflineStore {
     );
   }
 
+  async manualRetry(idempotencyKey?: string): Promise<number> {
+    const records = await this.options.storage.listOutbox(['pending', 'retrying', 'failed']);
+    const selected = idempotencyKey
+      ? records.filter((record) => record.idempotency_key === idempotencyKey)
+      : records.filter((record) => record.state === 'failed' || record.state === 'retrying');
+    for (const record of selected) {
+      if (record.state === 'synced') continue;
+      await this.options.storage.updateOutbox(record.idempotency_key, {
+        state: 'pending',
+        retry_count: 0,
+        next_attempt_at: null,
+        updated_at: this.now(),
+      });
+    }
+    return selected.filter((record) => record.state !== 'synced').length;
+  }
+
   async pauseForUnauthorized(idempotencyKey: string): Promise<void> {
     await this.options.storage.updateOutbox(idempotencyKey, {
       state: 'retrying',
