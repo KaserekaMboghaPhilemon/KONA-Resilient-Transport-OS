@@ -37,7 +37,6 @@ export function BentoGrid({
       {React.Children.map(children, (child, index) => (
         <View
           key={index}
-          accessibilityRole="listitem"
           style={{
             width:
               resolvedColumns === 1
