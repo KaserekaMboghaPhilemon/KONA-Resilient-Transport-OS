@@ -32,7 +32,6 @@ export function BentoGrid({
         },
         style,
       ]}
-      {...({ accessibilityRole: 'list' } as object)}
     >
       {React.Children.map(children, (child, index) => (
         <View
