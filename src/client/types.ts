@@ -289,9 +289,9 @@ export interface OutboxRecord {
 
 export interface DisplayPreferences {
   theme: 'light' | 'dark' | 'system';
-  contrast: 'standard' | 'high';
-  motion: 'normal' | 'reduced';
-  dataMode: 'standard' | 'low_data';
+  highContrast: boolean;
+  lowData: boolean;
+  reduceMotion: boolean;
   locale?: string;
   dialectTag?: string;
 }
