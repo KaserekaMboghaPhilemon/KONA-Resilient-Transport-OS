@@ -175,6 +175,53 @@ export interface CashCommissionDebt {
   updated_at: string;
 }
 
+export type PaymentCheckoutRail = 'mpesa_stk' | 'cash';
+
+// [AUDIT_DEPENDENCY] Airtel, MTN, Flutterwave, Paystack, and Card have no
+// verified KONA payment route or provider enum in Slice H2.
+export type UnverifiedPaymentRail =
+  | 'airtel_money'
+  | 'mtn_momo'
+  | 'flutterwave'
+  | 'paystack'
+  | 'card';
+
+export type PaymentCheckoutLifecycle =
+  | 'idle'
+  | 'validating'
+  | 'submitting'
+  | 'awaiting_provider_confirmation'
+  | 'timed_out_reconciling'
+  | 'queued_offline'
+  | 'settled'
+  | 'payment_secured'
+  | 'failed';
+
+export interface PaymentCheckoutRequest {
+  rail: PaymentCheckoutRail;
+  purpose: PaymentIntent['purpose'];
+  payerId: string;
+  payerRole: KonaRole;
+  payerPhoneE164?: string;
+  amountMinor: number;
+  currency?: string;
+  orderId?: string;
+  idempotencyKey?: string;
+}
+
+export interface PaymentReceipt {
+  intent: PaymentIntent;
+  rail: PaymentCheckoutRail;
+}
+
+export interface DriverEarningsSummary {
+  gross_fare_minor: number;
+  platform_commission_minor: number;
+  net_payable_minor: number;
+  open_cash_commission_debt_minor: number;
+  currency: string;
+}
+
 export type CommunitySubscriberRole = KonaRole;
 export type CommunityActorRole = 'client' | 'driver' | 'admin' | 'operator';
 export type SubscriptionTopic =
