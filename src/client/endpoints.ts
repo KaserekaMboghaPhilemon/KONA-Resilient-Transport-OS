@@ -22,6 +22,8 @@ export const endpoints = {
   i18n: {
     languages: `${API_V1}/i18n/languages`,
     bundle: `${API_V1}/i18n/bundle`,
+    // [AUDIT_DEPENDENCY] `/api/v1/i18n/bundle/:languageCode` is not present;
+    // the verified route accepts `?locale=<code>`.
     translate: `${API_V1}/i18n/translate`,
   },
   payments: {

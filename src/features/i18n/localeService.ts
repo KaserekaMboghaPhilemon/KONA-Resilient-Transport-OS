@@ -1,0 +1,210 @@
+import type { ApiClient } from '../../client/apiClient';
+import type {
+  LanguageMetadata,
+  LocaleMetadata,
+  UiBundle,
+} from '../../client/types';
+import { endpoints } from '../../client/endpoints';
+import type { OfflineStorageAdapter } from '../../storage/storeTypes';
+
+export interface LocaleCatalogResponse {
+  status: 'ok';
+  total: number;
+  languages: LanguageMetadata[];
+}
+
+export interface LocaleServiceOptions {
+  apiClient: ApiClient;
+  storage: OfflineStorageAdapter;
+}
+
+export interface LocaleLoadResult {
+  locales: LocaleMetadata[];
+  bundles: Record<string, UiBundle>;
+  source: 'network' | 'cache';
+  error?: string;
+}
+
+const RTL_CODES = new Set(['ar', 'he', 'fa', 'ur']);
+
+export function normalizeLocaleMetadata(
+  language: LanguageMetadata,
+): LocaleMetadata {
+  return {
+    code: language.code,
+    endonym: language.native_name,
+    englishName: language.english_name,
+    aliases: [...language.aliases],
+    category: language.category,
+    countries: language.countries.map((country) => ({ ...country })),
+    flags: language.countries.map((country) => country.flag),
+    rtl: RTL_CODES.has(language.code),
+    hasCustomUiBundle: language.has_custom_ui_bundle,
+  };
+}
+
+export class LocaleService {
+  private englishBundle: UiBundle | undefined;
+  constructor(private readonly options: LocaleServiceOptions) {}
+
+  async loadCatalog(): Promise<LocaleLoadResult> {
+    let locales: LocaleMetadata[] = [];
+    let source: 'network' | 'cache' = 'cache';
+    let error: string | undefined;
+    try {
+      await this.options.storage.initialize();
+      const response = await this.options.apiClient.get<LocaleCatalogResponse>(
+        endpoints.i18n.languages,
+      );
+      locales = response.languages.map(normalizeLocaleMetadata);
+      await this.options.storage.putEntity(
+        'language_catalog',
+        'catalog',
+        locales,
+      );
+      source = 'network';
+    } catch (caught) {
+      const cached = await this.options.storage.getEntity(
+        'language_catalog',
+        'catalog',
+      );
+      if (Array.isArray(cached)) {
+        locales = cached as LocaleMetadata[];
+      }
+      error =
+        caught instanceof Error
+          ? caught.message
+          : 'Language catalog could not be loaded.';
+    }
+    const bundles: Record<string, UiBundle> = {};
+    try {
+      const english = await this.loadBundle('en');
+      this.englishBundle = english.bundle;
+      bundles.en = english.bundle;
+    } catch {
+      const cachedEnglish = await this.options.storage.getEntity(
+        'language_bundle',
+        'en',
+      );
+      if (isUiBundle(cachedEnglish)) {
+        this.englishBundle = cachedEnglish;
+        bundles.en = cachedEnglish;
+      }
+    }
+    for (const locale of locales) {
+      try {
+        const bundle = await this.loadBundle(locale.code);
+        bundles[locale.code] = bundle.bundle;
+      } catch {
+        const cached = await this.options.storage.getEntity(
+          'language_bundle',
+          locale.code,
+        );
+        if (isUiBundle(cached)) bundles[locale.code] = cached;
+      }
+    }
+    if (source === 'cache' && locales.length === 0) {
+      const enFallback = await this.options.storage.getEntity(
+        'language_bundle',
+        'en',
+      );
+      if (isUiBundle(enFallback)) bundles.en = enFallback;
+    }
+    return { locales, bundles, source, ...(error ? { error } : {}) };
+  }
+
+  async loadBundle(localeCode: string): Promise<{
+    bundle: UiBundle;
+    source: 'network' | 'cache';
+  }> {
+    const normalized = localeCode.trim() || 'en';
+    try {
+      const response = await this.options.apiClient.get<
+        UiBundle & { status: 'ok' }
+      >(
+        `${endpoints.i18n.bundle}?locale=${encodeURIComponent(normalized)}`,
+      );
+      const bundle: UiBundle = {
+        status: 'ok',
+        locale: response.locale ?? normalized,
+        version: response.version ?? '1.0.0',
+        strings: response.strings ?? {},
+      };
+      if (normalized === 'en') {
+        this.englishBundle = bundle;
+      } else if (this.englishBundle) {
+        bundle.strings = {
+          ...this.englishBundle.strings,
+          ...bundle.strings,
+        };
+      }
+      await this.options.storage.putEntity(
+        'language_bundle',
+        normalized,
+        bundle,
+      );
+      return { bundle, source: 'network' };
+    } catch (caught) {
+      const cached = await this.options.storage.getEntity(
+        'language_bundle',
+        normalized,
+      );
+      if (isUiBundle(cached)) {
+        if (normalized === 'en') {
+          this.englishBundle = cached;
+        } else if (this.englishBundle) {
+          cached.strings = {
+            ...this.englishBundle.strings,
+            ...cached.strings,
+          };
+        }
+        return { bundle: cached, source: 'cache' };
+      }
+      if (normalized !== 'en') {
+        const english = await this.options.storage.getEntity(
+          'language_bundle',
+          'en',
+        );
+        if (isUiBundle(english)) {
+          return { bundle: english, source: 'cache' };
+        }
+      }
+      throw caught;
+    }
+  }
+
+  interpolate(
+    bundle: UiBundle | undefined,
+    key: string,
+    variables: Record<string, string | number> = {},
+  ): string {
+    const template =
+      bundle?.strings[key] ??
+      this.englishBundle?.strings[key] ??
+      key;
+    return Object.keys(variables).reduce(
+      (text, variable) =>
+        text.replace(
+          new RegExp(`\\{\\{${escapeRegExp(variable)}\\}\\}`, 'g'),
+          String(variables[variable]),
+        ),
+      template,
+    );
+  }
+}
+
+function isUiBundle(value: unknown): value is UiBundle {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<UiBundle>;
+  return (
+    candidate.status === 'ok' &&
+    typeof candidate.locale === 'string' &&
+    typeof candidate.version === 'string' &&
+    !!candidate.strings &&
+    typeof candidate.strings === 'object'
+  );
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}

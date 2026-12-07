@@ -60,6 +60,18 @@ export interface LanguageMetadata {
   has_custom_ui_bundle: boolean;
 }
 
+export interface LocaleMetadata {
+  code: string;
+  endonym: string;
+  englishName: string;
+  aliases: string[];
+  category: LanguageCategory;
+  countries: LanguageCountry[];
+  flags: string[];
+  rtl: boolean;
+  hasCustomUiBundle: boolean;
+}
+
 export interface UiBundle {
   status: 'ok';
   locale: string;

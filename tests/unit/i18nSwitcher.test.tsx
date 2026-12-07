@@ -1,0 +1,289 @@
+import React from 'react';
+
+jest.mock('react-native', () => {
+  const React = require('react') as typeof import('react');
+  const View = ({ children, ...props }: any) =>
+    React.createElement('View', props, children);
+  const Text = ({ children, ...props }: any) =>
+    React.createElement('Text', props, children);
+  const Pressable = ({
+    children,
+    style,
+    onPress,
+    testID,
+    accessibilityLabel,
+    ...props
+  }: any) =>
+    React.createElement(
+      'Pressable',
+      {
+        ...props,
+        onPress,
+        testID,
+        accessibilityLabel,
+        style: typeof style === 'function' ? style({ pressed: false }) : style,
+      },
+      typeof children === 'function' ? children({ pressed: false }) : children,
+    );
+  const TextInput = (props: any) =>
+    React.createElement('TextInput', props);
+  const Modal = ({ children, visible, ...props }: any) =>
+    visible ? React.createElement('Modal', props, children) : null;
+  return {
+    View,
+    Text,
+    Pressable,
+    TextInput,
+    Modal,
+    Appearance: {
+      getColorScheme: () => 'light',
+      addChangeListener: () => ({ remove: () => undefined }),
+    },
+    StyleSheet: {
+      create: (styles: any) => styles,
+      flatten: (style: any) =>
+        (Array.isArray(style)
+          ? style.flat(Infinity).reduce(
+              (acc: any, entry: any) =>
+                entry && typeof entry === 'object'
+                  ? { ...acc, ...entry }
+                  : acc,
+              {},
+            )
+          : style ?? {}),
+    },
+  };
+});
+
+import { act, cleanup, render } from '@testing-library/react-native';
+import { ThemeProvider } from '../../src/theme/ThemeProvider';
+import { ApiClient } from '../../src/client/apiClient';
+import { MemoryOfflineStorageAdapter } from '../../src/storage/memory/memoryAdapter';
+import {
+  LocaleService,
+  normalizeLocaleMetadata,
+} from '../../src/features/i18n/localeService';
+import { LanguageChip } from '../../src/features/i18n/LanguageChip';
+import { LanguageSwitcherModal } from '../../src/features/i18n/LanguageSwitcherModal';
+import type { LocaleMetadata, LanguageMetadata } from '../../src/client/types';
+import { touchTargets } from '../../src/theme/spacing';
+
+afterEach(() => {
+  cleanup();
+});
+
+const swahili = normalizeLocaleMetadata({
+  code: 'sw',
+  english_name: 'Swahili',
+  native_name: 'Kiswahili',
+  aliases: ['Kiswahili'],
+  category: 'national_official',
+  countries: [
+    { iso2: 'KE', name: 'Kenya', flag: '🇰🇪' },
+    { iso2: 'TZ', name: 'Tanzania', flag: '🇹🇿' },
+    { iso2: 'UG', name: 'Uganda', flag: '🇺🇬' },
+  ],
+  has_custom_ui_bundle: true,
+});
+
+const arabic = normalizeLocaleMetadata({
+  code: 'ar',
+  english_name: 'Arabic',
+  native_name: 'العربية',
+  aliases: ['Arabic'],
+  category: 'national_official',
+  countries: [
+    { iso2: 'SD', name: 'Sudan', flag: '🇸🇩' },
+    { iso2: 'SS', name: 'South Sudan', flag: '🇸🇸' },
+  ],
+  has_custom_ui_bundle: false,
+});
+
+const dinka: LocaleMetadata = {
+  code: 'din',
+  endonym: 'Thuɔŋjäŋ',
+  englishName: 'Dinka',
+  aliases: ['Jieng', 'Thuongjang'],
+  category: 'regional_indigenous',
+  countries: [{ iso2: 'SS', name: 'South Sudan', flag: '🇸🇸' }],
+  flags: ['🇸🇸'],
+  rtl: false,
+  hasCustomUiBundle: false,
+};
+
+const nuer: LocaleMetadata = {
+  code: 'nus',
+  endonym: 'Thok Naath',
+  englishName: 'Nuer',
+  aliases: ['Naath'],
+  category: 'regional_indigenous',
+  countries: [
+    { iso2: 'SS', name: 'South Sudan', flag: '🇸🇸' },
+    { iso2: 'ET', name: 'Ethiopia', flag: '🇪🇹' },
+  ],
+  flags: ['🇸🇸', '🇪🇹'],
+  rtl: false,
+  hasCustomUiBundle: false,
+};
+
+function response(body: unknown, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    statusText: status === 200 ? 'OK' : 'Error',
+    json: async () => body,
+    text: async () => JSON.stringify(body),
+  };
+}
+
+describe('FE-2 i18n switcher', () => {
+  it('renders Swahili endonym, multiple country flags, and Arabic RTL indicator', async () => {
+    const view = await render(
+      <ThemeProvider preferences={{ theme: 'light' }}>
+        <LanguageChip locale={swahili} onPress={() => undefined} testID="sw-chip" />
+        <LanguageChip locale={arabic} onPress={() => undefined} testID="ar-chip" />
+      </ThemeProvider>,
+    );
+    expect(view.getByText('Kiswahili')).toBeTruthy();
+    expect(view.getByTestId('sw-chip-flags')).toBeTruthy();
+    expect(view.getByTestId('ar-chip-rtl')).toBeTruthy();
+  });
+
+  it('searches by endonym, English name, country, and shows empty/offline states', async () => {
+    const view = await render(
+      <ThemeProvider
+        preferences={{
+          theme: 'dark',
+          highContrast: true,
+          lowData: true,
+          reduceMotion: true,
+        }}
+      >
+        <LanguageSwitcherModal
+          visible
+          locales={[swahili, arabic, dinka, nuer]}
+          activeLocaleCode="en"
+          cached
+          error="Network unavailable."
+          onClose={() => undefined}
+          onSelect={() => undefined}
+          testID="switcher"
+        />
+      </ThemeProvider>,
+    );
+    expect(view.getByTestId('switcher-cached')).toBeTruthy();
+    const search = view.getByTestId('switcher-search');
+    await act(async () => {
+      search.props.onChangeText('Dinka');
+    });
+    expect(view.getByTestId('switcher-din')).toBeTruthy();
+    await act(async () => {
+      search.props.onChangeText('South Sudan');
+    });
+    expect(view.getByTestId('switcher-din')).toBeTruthy();
+    await act(async () => {
+      search.props.onChangeText('zz-no-language');
+    });
+    expect(await view.findByTestId('switcher-empty')).toBeTruthy();
+  });
+
+  it('falls back to cached bundle and English-safe interpolation', async () => {
+    const storage = new MemoryOfflineStorageAdapter();
+    await storage.initialize();
+    await storage.putEntity(
+      'language_catalog',
+      'catalog',
+      [swahili, arabic, dinka, nuer],
+    );
+    await storage.putEntity('language_bundle', 'en', {
+      status: 'ok',
+      locale: 'en',
+      version: '1.0.0',
+      strings: {
+        greeting: 'Hello {{name}}',
+        missing_default: 'Fallback',
+      },
+    });
+    await storage.putEntity('language_bundle', 'sw', {
+      status: 'ok',
+      locale: 'sw',
+      version: '1.0.0',
+      strings: {
+        greeting: 'Jambo {{name}}',
+      },
+    });
+    const apiClient = new ApiClient({
+      baseUrl: 'https://api.test',
+      transport: async () => {
+        throw { name: 'NetworkError' };
+      },
+    });
+    const service = new LocaleService({ apiClient, storage });
+    const result = await service.loadCatalog();
+    expect(result.source).toBe('cache');
+    expect(result.locales.map((locale) => locale.code)).toContain('sw');
+    expect(result.bundles.sw).toBeTruthy();
+    expect(
+      service.interpolate(result.bundles.sw, 'greeting', { name: 'Amina' }),
+    ).toBe('Jambo Amina');
+    expect(
+      service.interpolate(result.bundles.sw, 'missing_default'),
+    ).toBe('Fallback');
+  });
+
+  it('loads network catalog and bundle and supports interpolation fallback keys', async () => {
+    const storage = new MemoryOfflineStorageAdapter();
+    await storage.initialize();
+    const catalog: LanguageMetadata[] = [
+      {
+        code: 'sw',
+        english_name: 'Swahili',
+        native_name: 'Kiswahili',
+        aliases: ['Kiswahili'],
+        category: 'national_official',
+        countries: [
+          { iso2: 'KE', name: 'Kenya', flag: '🇰🇪' },
+          { iso2: 'TZ', name: 'Tanzania', flag: '🇹🇿' },
+        ],
+        has_custom_ui_bundle: true,
+      },
+    ];
+    const apiClient = new ApiClient({
+      baseUrl: 'https://api.test',
+      transport: async (url) => {
+        if (url.includes('/languages')) {
+          return response({ status: 'ok', total: 1, languages: catalog });
+        }
+        return response({
+          status: 'ok',
+          locale: 'sw',
+          version: '1.0.0',
+          strings: { greeting: 'Jambo {{name}}' },
+        });
+      },
+    });
+    const service = new LocaleService({ apiClient, storage });
+    const loaded = await service.loadCatalog();
+    expect(loaded.source).toBe('network');
+    expect(loaded.locales[0].endonym).toBe('Kiswahili');
+    expect(
+      service.interpolate(loaded.bundles.sw, 'greeting', { name: 'Amina' }),
+    ).toBe('Jambo Amina');
+  });
+
+  it.each([
+    ['Light', { theme: 'light' as const, highContrast: false, lowData: false, reduceMotion: false }],
+    ['Dark', { theme: 'dark' as const, highContrast: false, lowData: false, reduceMotion: false }],
+    ['High-Contrast / Low-Data', { theme: 'dark' as const, highContrast: true, lowData: true, reduceMotion: true }],
+  ])('uses 48dp targets with %s preferences', async (_mode, preferences) => {
+    expect(touchTargets.minimum).toBe(48);
+    const view = await render(
+      <ThemeProvider preferences={preferences}>
+        <LanguageChip locale={dinka} onPress={() => undefined} testID="chip" />
+      </ThemeProvider>,
+    );
+    const chip = view.getByTestId('chip');
+    expect(chip.props.style.minHeight).toBe(48);
+    expect(chip.props.style.minWidth).toBe(48);
+  });
+});
