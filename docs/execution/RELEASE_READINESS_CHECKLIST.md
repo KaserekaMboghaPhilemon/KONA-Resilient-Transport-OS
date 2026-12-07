@@ -42,8 +42,10 @@
 
 ## Verification
 
-- [ ] `npx.cmd tsc --noEmit --project tsconfig.dev.json`
-- [ ] `npx.cmd jest --runInBand`
-- [ ] Backend source/migration diffs remain frozen.
+- [x] `npx.cmd tsc --noEmit`
+- [x] `npx.cmd tsc --noEmit --project tsconfig.dev.json`
+- [x] `npx.cmd jest --runInBand`
+- [x] Full Jest: 75 suites passed, 2 skipped; 648 tests passed, 9 skipped.
+- [x] Backend source/migration diffs remain frozen.
 - [ ] Expo build `[AUDIT_DEPENDENCY]`
 - [ ] Web build `[AUDIT_DEPENDENCY]`

@@ -1,7 +1,17 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
-import type { DisplayPreferences } from '../client/types';
+import type { DisplayPreferences, LocaleMetadata, PaymentIntent } from '../client/types';
 import { WebAppShell, type WebNavigationItem } from '../web/WebAppShell';
+import { PassengerHubScreen } from '../features/passenger/PassengerHubScreen';
+import { DriverHubScreen } from '../features/driver/DriverHubScreen';
+import { LanguageChip } from '../features/i18n/LanguageChip';
+import { LanguageSwitcherModal } from '../features/i18n/LanguageSwitcherModal';
+import { MultiRailCheckoutModal } from '../features/payments/MultiRailCheckoutModal';
+import { DriverEarningsScreen } from '../features/earnings/DriverEarningsScreen';
+import { CommunityScreen } from '../features/community/CommunityScreen';
+import { HelplineScreen } from '../features/helpline/HelplineScreen';
+import { ConnectivityBanner } from '../components/feedback/ConnectivityBanner';
+import { OutboxStatusCard } from '../components/feedback/OutboxStatusCard';
 
 export interface FrontendStagePreviewProps {
   initialSection?: WebNavigationItem;
@@ -19,6 +29,45 @@ export function FrontendStagePreview({
     reduceMotion: false,
   });
   const [offline, setOffline] = useState(initialOffline);
+  const [languageOpen, setLanguageOpen] = useState(false);
+  const swahili: LocaleMetadata = {
+    code: 'sw',
+    endonym: 'Kiswahili',
+    englishName: 'Swahili',
+    aliases: ['Swahili'],
+    category: 'national_official',
+    countries: [
+      { iso2: 'KE', name: 'Kenya', flag: '🇰🇪' },
+      { iso2: 'TZ', name: 'Tanzania', flag: '🇹🇿' },
+    ],
+    flags: ['🇰🇪', '🇹🇿'],
+    rtl: false,
+    hasCustomUiBundle: true,
+  };
+
+  const paymentIntent: PaymentIntent = {
+    intent_id: '550e8400-e29b-41d4-a716-446655440100',
+    idempotency_key: 'stage-payment-preview-key',
+    purpose: 'trip_fare',
+    payment_method: 'mpesa_stk',
+    payer_id: '550e8400-e29b-41d4-a716-446655440101',
+    payer_role: 'client',
+    payer_phone_e164: '+254700000000',
+    order_id: null,
+    amount_minor: 125000,
+    currency: 'KES',
+    provider: 'mpesa',
+    checkout_request_id: 'stage-checkout',
+    merchant_request_id: null,
+    provider_receipt_number: null,
+    account_reference: 'KONA-STAGE',
+    status: 'pending_provider',
+    result_code: null,
+    result_desc: null,
+    metadata: {},
+    created_at: '2026-12-07T00:00:00.000Z',
+    updated_at: '2026-12-07T00:00:00.000Z',
+  };
 
   return (
     <View testID="frontend-stage-preview" style={{ flex: 1 }}>
@@ -30,9 +79,111 @@ export function FrontendStagePreview({
         onOfflineChange={setOffline}
         testID="frontend-shell"
       >
-        {(section) => (
-          <View testID={`stage-${section}`} />
-        )}
+        {(section) => {
+          if (section === 'passenger') {
+            return (
+              <PassengerHubScreen
+                tripState={offline ? 'queued_offline' : 'idle_booking'}
+                displayState={offline ? 'offline' : 'success'}
+                isOffline={offline}
+                offlineQueuedCount={offline ? 3 : 0}
+                onBook={() => undefined}
+                onPayments={() => undefined}
+                onLanguage={() => setLanguageOpen(true)}
+                onCommunity={() => undefined}
+                onHelpline={() => undefined}
+                testID="stage-passenger"
+              />
+            );
+          }
+          if (section === 'driver') {
+            return (
+              <DriverHubScreen
+                shiftOnline={!offline}
+                onShiftToggle={() => undefined}
+                displayState={offline ? 'offline' : 'success'}
+                isOffline={offline}
+                offlineQueuedCount={offline ? 2 : 0}
+                finances={{
+                  grossFareMinor: 125000,
+                  platformCommissionMinor: 20000,
+                  netPayableMinor: 105000,
+                  openCashCommissionDebtMinor: 5000,
+                  payoutStatus: 'pending',
+                  currency: 'KES',
+                }}
+                testID="stage-driver"
+              />
+            );
+          }
+          if (section === 'language') {
+            return (
+              <View testID="stage-language">
+                <LanguageChip
+                  locale={swahili}
+                  onPress={() => setLanguageOpen(true)}
+                  testID="stage-language-chip"
+                />
+                <LanguageSwitcherModal
+                  visible={languageOpen}
+                  locales={[swahili]}
+                  activeLocaleCode="sw"
+                  cached={offline}
+                  onClose={() => setLanguageOpen(false)}
+                  onSelect={() => setLanguageOpen(false)}
+                  testID="stage-language-modal"
+                />
+              </View>
+            );
+          }
+          if (section === 'payments') {
+            return (
+              <MultiRailCheckoutModal
+                visible
+                lifecycle={offline ? 'queued_offline' : 'awaiting_provider_confirmation'}
+                intent={paymentIntent}
+                onClose={() => undefined}
+                onSubmit={() => undefined}
+                testID="stage-payments"
+              />
+            );
+          }
+          if (section === 'earnings') {
+            return (
+              <DriverEarningsScreen
+                summary={{
+                  gross_fare_minor: 125000,
+                  platform_commission_minor: 20000,
+                  net_payable_minor: 105000,
+                  open_cash_commission_debt_minor: 5000,
+                  currency: 'KES',
+                }}
+                offline={offline}
+                testID="stage-earnings"
+              />
+            );
+          }
+          if (section === 'community') {
+            return (
+              <CommunityScreen
+                comments={[]}
+                state={offline ? 'offline' : 'empty'}
+                targetType="corridor"
+                targetId="550e8400-e29b-41d4-a716-446655440200"
+                testID="stage-community"
+              />
+            );
+          }
+          return (
+            <HelplineScreen
+              channels={[]}
+              state={offline ? 'offline' : 'success'}
+              offline={offline}
+              onInitiateSOS={() => undefined}
+              testID="stage-helpline"
+            />
+          );
+        }}
       </WebAppShell>
     </View>
   );
