@@ -253,6 +253,30 @@ export interface CommunityComment {
   updated_at: string;
 }
 
+export interface CommunitySubscription {
+  subscription_id: string;
+  subscriber_id: string;
+  subscriber_role: CommunitySubscriberRole;
+  topic: SubscriptionTopic;
+  channel: SubscriptionChannel;
+  destination: string | null;
+  locale: string;
+  status: 'active' | 'unsubscribed';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SocialFollow {
+  follow_id: string;
+  follower_id: string;
+  follower_role: CommunityActorRole;
+  target_id: string;
+  target_type: FollowTargetType;
+  status: 'active' | 'unfollowed';
+  created_at: string;
+  updated_at: string;
+}
+
 export type HelplineRole = KonaRole;
 export type HelplineChannelType =
   | 'voice_toll_free'
@@ -268,6 +292,15 @@ export type ComplaintStatus =
   | 'escalated'
   | 'resolved'
   | 'dismissed';
+export type ComplaintCategory =
+  | 'safety'
+  | 'fare_dispute'
+  | 'misconduct'
+  | 'vehicle_condition'
+  | 'accessibility'
+  | 'contract_dispute'
+  | 'other';
+export type ComplaintSeverity = 'low' | 'medium' | 'high' | 'critical';
 
 export interface HelplineChannel {
   helpline_id: string;
@@ -306,6 +339,19 @@ export interface PlatformComplaint {
   status: ComplaintStatus;
   resolution_note: string | null;
   resolved_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HelplineSession {
+  session_id: string;
+  caller_id: string;
+  caller_role: HelplineRole;
+  helpline_id: string | null;
+  order_id: string | null;
+  locale: string;
+  urgency: HelplineUrgency;
+  status: HelplineSessionStatus;
   created_at: string;
   updated_at: string;
 }

@@ -1,0 +1,256 @@
+import React, { useState } from 'react';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ThemeProvider } from '../theme/ThemeProvider';
+import { useTheme } from '../hooks/useTheme';
+import type { DisplayPreferences } from '../client/types';
+import { radii, spacing, touchTargets } from '../theme/spacing';
+import { typography } from '../theme/typography';
+
+export type WebNavigationItem =
+  | 'passenger'
+  | 'driver'
+  | 'language'
+  | 'payments'
+  | 'earnings'
+  | 'community'
+  | 'helpline';
+
+export interface WebAppShellProps {
+  preferences: DisplayPreferences;
+  onPreferencesChange: (preferences: DisplayPreferences) => void;
+  initialSection?: WebNavigationItem;
+  offline?: boolean;
+  onOfflineChange?: (offline: boolean) => void;
+  children?: (section: WebNavigationItem) => React.ReactNode;
+  testID?: string;
+}
+
+const NAV_ITEMS: Array<{ id: WebNavigationItem; label: string }> = [
+  { id: 'passenger', label: 'Passenger Hub' },
+  { id: 'driver', label: 'Driver Hub' },
+  { id: 'language', label: 'Language' },
+  { id: 'payments', label: 'Payments' },
+  { id: 'earnings', label: 'Earnings' },
+  { id: 'community', label: 'Community' },
+  { id: 'helpline', label: 'Helpline' },
+];
+
+export function WebAppShell(props: WebAppShellProps) {
+  return (
+    <ThemeProvider preferences={props.preferences}>
+      <WebAppShellContent {...props} />
+    </ThemeProvider>
+  );
+}
+
+function WebAppShellContent({
+  preferences,
+  onPreferencesChange,
+  initialSection = 'passenger',
+  offline = false,
+  onOfflineChange,
+  children,
+  testID,
+}: WebAppShellProps) {
+  const { theme } = useTheme();
+  const [section, setSection] = useState<WebNavigationItem>(initialSection);
+  const modeLabel =
+    preferences.theme === 'dark'
+      ? 'Dark'
+      : preferences.theme === 'system'
+        ? 'System'
+        : 'Light';
+
+  const togglePreferences = (
+    patch: Partial<DisplayPreferences>,
+  ): void => {
+    onPreferencesChange({ ...preferences, ...patch });
+  };
+
+  return (
+    <View
+      testID={testID}
+      style={{
+        flex: 1,
+        minWidth: 320,
+        backgroundColor: theme.canvas,
+      }}
+    >
+      <View
+        style={{
+          minHeight: 64,
+          borderBottomWidth: 1,
+          borderBottomColor: theme.border,
+          backgroundColor: theme.surface,
+          paddingHorizontal: spacing.x4,
+          paddingVertical: spacing.x2,
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: spacing.x2,
+        }}
+      >
+        <Text style={[typography.heading, { color: theme.textPrimary }]}>
+          KONA
+        </Text>
+        <Text
+          testID={`${testID}-offline`}
+          style={[
+            typography.caption,
+            { color: offline ? theme.warning : theme.success, fontVariant: ['tabular-nums'] },
+          ]}
+        >
+          {offline ? 'Offline simulation' : 'Online'}
+        </Text>
+        {onOfflineChange ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Toggle offline simulation"
+            onPress={() => onOfflineChange(!offline)}
+            testID={`${testID}-offline-toggle`}
+            style={{
+              minWidth: touchTargets.minimum,
+              minHeight: touchTargets.minimum,
+              justifyContent: 'center',
+              alignItems: 'center',
+              borderWidth: 1,
+              borderColor: theme.border,
+              borderRadius: radii.md,
+              paddingHorizontal: spacing.x2,
+            }}
+          >
+            <Text style={[typography.label, { color: theme.textPrimary }]}>
+              {offline ? 'Go online' : 'Go offline'}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+
+      <ScrollView
+        contentContainerStyle={{
+          flexDirection: 'row',
+          alignItems: 'flex-start',
+          minWidth: 320,
+        }}
+      >
+        <View
+          testID={`${testID}-nav`}
+          style={{
+            width: 220,
+            minWidth: 160,
+            maxWidth: '28%',
+            borderRightWidth: 1,
+            borderRightColor: theme.border,
+            backgroundColor: theme.surface,
+            padding: spacing.x3,
+          }}
+        >
+          {NAV_ITEMS.map((item) => (
+            <Pressable
+              key={item.id}
+              accessibilityRole="button"
+              accessibilityState={{ selected: section === item.id }}
+              onPress={() => setSection(item.id)}
+              testID={`${testID}-nav-${item.id}`}
+              style={{
+                minHeight: touchTargets.minimum,
+                justifyContent: 'center',
+                borderRadius: radii.md,
+                borderWidth: 1,
+                borderColor: section === item.id ? theme.primary : theme.border,
+                backgroundColor: section === item.id ? theme.surfaceRaised : theme.surface,
+                marginBottom: spacing.x2,
+                paddingHorizontal: spacing.x3,
+              }}
+            >
+              <Text style={[typography.label, { color: theme.textPrimary }]}>
+                {item.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+
+        <View style={{ flex: 1, minWidth: 240, padding: spacing.x4 }}>
+          <View
+            testID={`${testID}-preferences`}
+            style={{
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              gap: spacing.x2,
+              marginBottom: spacing.x4,
+            }}
+          >
+            <PreferenceButton
+              testID={`${testID}-theme-light`}
+              label="Light"
+              active={modeLabel === 'Light'}
+              onPress={() => togglePreferences({ theme: 'light' })}
+            />
+            <PreferenceButton
+              testID={`${testID}-theme-dark`}
+              label="Dark"
+              active={modeLabel === 'Dark'}
+              onPress={() => togglePreferences({ theme: 'dark' })}
+            />
+            <PreferenceButton
+              testID={`${testID}-high-contrast`}
+              label="High Contrast"
+              active={preferences.highContrast}
+              onPress={() => togglePreferences({ highContrast: !preferences.highContrast })}
+            />
+            <PreferenceButton
+              testID={`${testID}-low-data`}
+              label="Low Data"
+              active={preferences.lowData}
+              onPress={() => togglePreferences({ lowData: !preferences.lowData })}
+            />
+            <PreferenceButton
+              testID={`${testID}-reduce-motion`}
+              label="Reduce Motion"
+              active={preferences.reduceMotion}
+              onPress={() => togglePreferences({ reduceMotion: !preferences.reduceMotion })}
+            />
+          </View>
+          <View testID={`${testID}-section`}>{children?.(section)}</View>
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+interface PreferenceButtonProps {
+  label: string;
+  active: boolean;
+  onPress: () => void;
+  testID: string;
+}
+
+function PreferenceButton({
+  label,
+  active,
+  onPress,
+  testID,
+}: PreferenceButtonProps) {
+  const { theme } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      onPress={onPress}
+      testID={testID}
+      style={{
+        minWidth: touchTargets.minimum,
+        minHeight: touchTargets.minimum,
+        justifyContent: 'center',
+        alignItems: 'center',
+        borderWidth: 1,
+        borderColor: active ? theme.primary : theme.border,
+        borderRadius: radii.md,
+        backgroundColor: active ? theme.surfaceRaised : theme.surface,
+        paddingHorizontal: spacing.x3,
+      }}
+    >
+      <Text style={[typography.label, { color: theme.textPrimary }]}>{label}</Text>
+    </Pressable>
+  );
+}
