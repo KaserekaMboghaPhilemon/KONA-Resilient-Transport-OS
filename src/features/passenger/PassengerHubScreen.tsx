@@ -1,14 +1,14 @@
 import React from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useTheme } from '../../hooks/useTheme';
-import { spacing, touchTargets } from '../../theme/spacing';
+import { radii, spacing, touchTargets } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { BentoGrid } from '../../components/bento/BentoGrid';
 import { BentoTile } from '../../components/bento/BentoTile';
 import { RoleHeroCard } from '../../components/bento/RoleHeroCard';
 import { ConnectivityBanner } from '../../components/feedback/ConnectivityBanner';
 import { OutboxStatusCard } from '../../components/feedback/OutboxStatusCard';
-import { KButton, KSkeleton, KStateView } from '../../components/ui/primitives';
+import { KButton, KCard, KSkeleton, KStateView } from '../../components/ui/primitives';
 import { StatusPill } from '../../components/financial/primitives';
 
 export type PassengerTripState =
@@ -27,17 +27,21 @@ export type PassengerHubDisplayState =
   | 'error'
   | 'success';
 
+export type PassengerRideTier = 'standard' | 'family' | 'accessible';
+
 export interface PassengerHubProps {
   tripState: PassengerTripState;
   displayState?: PassengerHubDisplayState;
   offlineQueuedCount?: number;
   isOffline?: boolean;
+  rideTier?: PassengerRideTier;
   errorMessage?: string;
   onBook?: () => void;
   onPayments?: () => void;
   onLanguage?: () => void;
   onCommunity?: () => void;
   onHelpline?: () => void;
+  onRideTierChange?: (tier: PassengerRideTier) => void;
   onRefreshOutbox?: () => void;
   testID?: string;
 }
@@ -83,17 +87,29 @@ const TRIP_COPY: Record<
   },
 };
 
+const RIDE_TIERS: Array<{
+  id: PassengerRideTier;
+  label: string;
+  description: string;
+}> = [
+  { id: 'standard', label: 'Standard', description: 'Everyday city ride' },
+  { id: 'family', label: 'Family', description: 'Room for up to six' },
+  { id: 'accessible', label: 'Accessible', description: 'Step-free vehicle' },
+];
+
 export function PassengerHubScreen({
   tripState,
   displayState = 'success',
   offlineQueuedCount = 0,
   isOffline = false,
+  rideTier = 'standard',
   errorMessage,
   onBook,
   onPayments,
   onLanguage,
   onCommunity,
   onHelpline,
+  onRideTierChange,
   onRefreshOutbox,
   testID,
 }: PassengerHubProps) {
@@ -159,12 +175,92 @@ export function PassengerHubScreen({
         testID={`${testID}-hero`}
       />
       <View style={{ height: spacing.x3 }} />
+      <KCard testID={`${testID}-ride-tiers`} style={{ marginBottom: spacing.x3 }}>
+        <Text style={[typography.title, { color: theme.textPrimary }]}>
+          Ride & fleet tier
+        </Text>
+        <Text
+          style={[
+            typography.caption,
+            { color: theme.textSecondary, marginTop: spacing.x1 },
+          ]}
+        >
+          Choose a vehicle for your booking.
+        </Text>
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: spacing.x2,
+            marginTop: spacing.x3,
+          }}
+        >
+          {RIDE_TIERS.map((tier) => {
+            const selected = rideTier === tier.id;
+            return (
+              <Pressable
+                key={tier.id}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                onPress={() => onRideTierChange?.(tier.id)}
+                testID={`${testID}-tier-${tier.id}`}
+                style={{
+                  minWidth: touchTargets.minimum,
+                  minHeight: touchTargets.minimum,
+                  flexGrow: 1,
+                  borderWidth: selected ? 2 : 1,
+                  borderColor: selected ? theme.primary : theme.border,
+                  borderRadius: radii.md,
+                  backgroundColor: selected ? theme.surfaceRaised : theme.surface,
+                  padding: spacing.x2,
+                }}
+              >
+                <Text
+                  style={[
+                    typography.label,
+                    { color: selected ? theme.primary : theme.textPrimary },
+                  ]}
+                >
+                  {tier.label}
+                </Text>
+                <Text
+                  style={[
+                    typography.caption,
+                    { color: theme.textSecondary, marginTop: spacing.x1 },
+                  ]}
+                >
+                  {tier.description}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <Text
+          testID={`${testID}-tier-selected`}
+          style={[
+            typography.caption,
+            { color: theme.textSecondary, marginTop: spacing.x2 },
+          ]}
+        >
+          {`Selected: ${RIDE_TIERS.find((tier) => tier.id === rideTier)?.label ?? 'Standard'}`}
+        </Text>
+      </KCard>
       <BentoGrid testID={`${testID}-bento`}>
         <BentoTile title="Payments" subtitle="Trip and allowance" onPress={onPayments} testID={`${testID}-payments`} />
         <BentoTile title="Language" subtitle="Bundle and dialect" onPress={onLanguage} testID={`${testID}-language`} />
         <BentoTile title="Community" subtitle="Updates and follows" onPress={onCommunity} testID={`${testID}-community`} />
         <BentoTile title="Helpline" subtitle="Safety and complaints" onPress={onHelpline} testID={`${testID}-helpline`} />
       </BentoGrid>
+      {onHelpline ? (
+        <View style={{ marginTop: spacing.x3 }}>
+          <KButton
+            label="Safety & SOS"
+            onPress={onHelpline}
+            tone="secondary"
+            testID={`${testID}-sos`}
+          />
+        </View>
+      ) : null}
       {displayState === 'success' && tripState === 'journey_complete' ? (
         <Text
           testID={`${testID}-success`}

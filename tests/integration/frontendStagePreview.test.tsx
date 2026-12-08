@@ -179,9 +179,7 @@ describe('Frontend stage preview integration', () => {
     expect(view.getByTestId('frontend-shell-offline')).toBeTruthy();
 
     await user.press(view.getByTestId('frontend-shell-nav-driver'));
-    expect(view.getByTestId('stage-driver-hero-title').props.children).toBe(
-      'Shift offline',
-    );
+    expect(view.getByTestId('stage-driver-hero-title').props.children).toBe('Shift online');
     expect(view.getByTestId('stage-driver').props.style.paddingTop).toBe(24);
 
     await user.press(view.getByTestId('frontend-shell-nav-passenger'));
@@ -213,5 +211,36 @@ describe('Frontend stage preview integration', () => {
     expect(
       view.getByTestId('frontend-shell').props.style.transitionDuration,
     ).toBe('180ms');
+  });
+
+  it('provides ride tiers, passenger SOS access, and an admin operations dashboard', async () => {
+    const user = userEvent.setup({ delay: 0 });
+    const view = await render(
+      <FrontendStagePreview initialOffline initialSection="passenger" />,
+    );
+
+    expect(view.getByTestId('stage-passenger-tier-standard').props.accessibilityState.selected).toBe(
+      true,
+    );
+    await user.press(view.getByTestId('stage-passenger-tier-family'));
+    expect(view.getByTestId('stage-passenger-tier-selected').props.children).toBe(
+      'Selected: Family',
+    );
+    await user.press(view.getByTestId('stage-passenger-sos'));
+    expect(view.getByTestId('stage-helpline')).toBeTruthy();
+
+    await user.press(view.getByTestId('frontend-shell-nav-driver'));
+    expect(view.getByTestId('stage-driver-hero-title').props.children).toBe('Shift online');
+    await user.press(view.getByTestId('stage-driver-shift-toggle'));
+    expect(view.getByTestId('stage-driver-hero-title').props.children).toBe('Shift offline');
+
+    await user.press(view.getByTestId('frontend-shell-nav-admin'));
+    expect(view.getByTestId('stage-admin-overview')).toBeTruthy();
+    expect(view.getByTestId('stage-admin-dispatch')).toBeTruthy();
+    expect(view.getByTestId('stage-admin-reconciliation')).toBeTruthy();
+    expect(view.getByTestId('stage-admin-telemetry')).toBeTruthy();
+    expect(view.getByTestId('stage-admin-emergency')).toBeTruthy();
+    expect(view.getByTestId('stage-admin-connectivity')).toBeTruthy();
+    expect(view.getByTestId('stage-admin-outbox')).toBeTruthy();
   });
 });

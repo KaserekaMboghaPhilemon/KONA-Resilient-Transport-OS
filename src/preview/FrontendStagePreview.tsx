@@ -2,8 +2,12 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import type { DisplayPreferences, LocaleMetadata, PaymentIntent } from '../client/types';
 import { WebAppShell, type WebNavigationItem } from '../web/WebAppShell';
-import { PassengerHubScreen } from '../features/passenger/PassengerHubScreen';
+import {
+  PassengerHubScreen,
+  type PassengerRideTier,
+} from '../features/passenger/PassengerHubScreen';
 import { DriverHubScreen } from '../features/driver/DriverHubScreen';
+import { AdminDashboardScreen } from '../features/admin/AdminDashboardScreen';
 import { LanguageChip } from '../features/i18n/LanguageChip';
 import { LanguageSwitcherModal } from '../features/i18n/LanguageSwitcherModal';
 import { MultiRailCheckoutModal } from '../features/payments/MultiRailCheckoutModal';
@@ -69,6 +73,8 @@ export function FrontendStagePreview({
     reduceMotion: false,
   });
   const [offline, setOffline] = useState(initialOffline);
+  const [driverOnline, setDriverOnline] = useState(true);
+  const [rideTier, setRideTier] = useState<PassengerRideTier>('standard');
   const [languageOpen, setLanguageOpen] = useState(false);
   const selectedLocale =
     PREVIEW_LOCALES.find((locale) => locale.code === preferences.locale) ??
@@ -108,7 +114,7 @@ export function FrontendStagePreview({
         onOfflineChange={setOffline}
         testID="frontend-shell"
       >
-        {(section) => {
+        {(section, navigateToSection) => {
           if (section === 'passenger') {
             return (
               <PassengerHubScreen
@@ -116,11 +122,13 @@ export function FrontendStagePreview({
                 displayState={offline ? 'offline' : 'success'}
                 isOffline={offline}
                 offlineQueuedCount={offline ? 3 : 0}
+                rideTier={rideTier}
+                onRideTierChange={setRideTier}
                 onBook={() => undefined}
-                onPayments={() => undefined}
-                onLanguage={() => setLanguageOpen(true)}
-                onCommunity={() => undefined}
-                onHelpline={() => undefined}
+                onPayments={() => navigateToSection('payments')}
+                onLanguage={() => navigateToSection('language')}
+                onCommunity={() => navigateToSection('community')}
+                onHelpline={() => navigateToSection('helpline')}
                 testID="stage-passenger"
               />
             );
@@ -128,8 +136,8 @@ export function FrontendStagePreview({
           if (section === 'driver') {
             return (
               <DriverHubScreen
-                shiftOnline={!offline}
-                onShiftToggle={() => undefined}
+                shiftOnline={driverOnline}
+                onShiftToggle={() => setDriverOnline((current) => !current)}
                 displayState={offline ? 'offline' : 'success'}
                 isOffline={offline}
                 offlineQueuedCount={offline ? 2 : 0}
@@ -142,6 +150,15 @@ export function FrontendStagePreview({
                   currency: 'KES',
                 }}
                 testID="stage-driver"
+              />
+            );
+          }
+          if (section === 'admin') {
+            return (
+              <AdminDashboardScreen
+                offline={offline}
+                queuedCount={offline ? 4 : 0}
+                testID="stage-admin"
               />
             );
           }

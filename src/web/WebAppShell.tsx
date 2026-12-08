@@ -10,6 +10,7 @@ import { webMotionStyle } from '../theme/motion';
 export type WebNavigationItem =
   | 'passenger'
   | 'driver'
+  | 'admin'
   | 'language'
   | 'payments'
   | 'earnings'
@@ -22,13 +23,17 @@ export interface WebAppShellProps {
   initialSection?: WebNavigationItem;
   offline?: boolean;
   onOfflineChange?: (offline: boolean) => void;
-  children?: (section: WebNavigationItem) => React.ReactNode;
+  children?: (
+    section: WebNavigationItem,
+    navigateToSection: (section: WebNavigationItem) => void,
+  ) => React.ReactNode;
   testID?: string;
 }
 
 const NAV_ITEMS: Array<{ id: WebNavigationItem; label: string }> = [
   { id: 'passenger', label: 'Passenger Hub' },
   { id: 'driver', label: 'Driver Hub' },
+  { id: 'admin', label: 'Admin Dashboard' },
   { id: 'language', label: 'Language' },
   { id: 'payments', label: 'Payments' },
   { id: 'earnings', label: 'Earnings' },
@@ -81,6 +86,8 @@ function WebAppShellContent({
     ? LOCALIZED_SHELL_COPY[preferences.locale]
     : undefined;
   const motionStyle = webMotionStyle(theme.motionEnabled);
+  const navigateToSection = (nextSection: WebNavigationItem) =>
+    setSection(nextSection);
   const modeLabel =
     preferences.theme === 'dark'
       ? 'Dark'
@@ -255,7 +262,9 @@ function WebAppShellContent({
               onPress={() => togglePreferences({ reduceMotion: !preferences.reduceMotion })}
             />
           </View>
-          <View testID={`${testID}-section`}>{children?.(section)}</View>
+          <View testID={`${testID}-section`}>
+            {children?.(section, navigateToSection)}
+          </View>
         </View>
       </ScrollView>
     </View>
