@@ -83,7 +83,7 @@ jest.mock('react-native', () => {
   };
 });
 
-import { act, cleanup, fireEvent, render } from '@testing-library/react-native';
+import { cleanup, render, userEvent } from '@testing-library/react-native';
 import { FrontendStagePreview } from '../../src/preview/FrontendStagePreview';
 
 afterEach(() => {
@@ -92,6 +92,7 @@ afterEach(() => {
 
 describe('Frontend stage preview integration', () => {
   it('navigates all completed frontend slices and toggles offline/display modes', async () => {
+    const user = userEvent.setup({ delay: 0 });
     const view = await render(
       <FrontendStagePreview
         initialSection="passenger"
@@ -110,29 +111,21 @@ describe('Frontend stage preview integration', () => {
       ['helpline', 'stage-helpline'],
     ];
     for (const [section, stageTestId] of navigation) {
-      await act(async () => {
-        fireEvent.press(view.getByTestId(`frontend-shell-nav-${section}`));
-      });
+      await user.press(view.getByTestId(`frontend-shell-nav-${section}`));
       expect(view.getByTestId(stageTestId)).toBeTruthy();
     }
 
-    await act(async () => {
-      fireEvent.press(view.getByTestId('frontend-shell-theme-dark'));
-      fireEvent.press(view.getByTestId('frontend-shell-high-contrast'));
-      fireEvent.press(view.getByTestId('frontend-shell-low-data'));
-      fireEvent.press(view.getByTestId('frontend-shell-reduce-motion'));
-      fireEvent.press(view.getByTestId('frontend-shell-offline-toggle'));
-    });
+    await user.press(view.getByTestId('frontend-shell-theme-dark'));
+    await user.press(view.getByTestId('frontend-shell-high-contrast'));
+    await user.press(view.getByTestId('frontend-shell-low-data'));
+    await user.press(view.getByTestId('frontend-shell-reduce-motion'));
+    await user.press(view.getByTestId('frontend-shell-offline-toggle'));
 
     expect(view.getByTestId('frontend-shell-offline')).toBeTruthy();
 
-    await act(async () => {
-      fireEvent.press(view.getByTestId('frontend-shell-nav-passenger'));
-    });
+    await user.press(view.getByTestId('frontend-shell-nav-passenger'));
     expect(view.getByTestId('stage-passenger')).toBeTruthy();
 
-    await act(async () => {
-      fireEvent.press(view.getByTestId('frontend-shell-theme-light'));
-    });
+    await user.press(view.getByTestId('frontend-shell-theme-light'));
   });
 });
