@@ -35,7 +35,9 @@
     "knex": "^3.2.10",
     "lz-string": "^1.5.0",
     "pg": "^8.21.0",
+    "react-dom": "19.2.7",
     "react-native-safe-area-context": "~5.7.0",
+    "react-native-web": "^0.21.2",
     "ts-node": "^10.9.2",
     "typescript": "^5.9.3"
   },
