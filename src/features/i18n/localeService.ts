@@ -43,6 +43,44 @@ export function normalizeLocaleMetadata(
   };
 }
 
+export function searchLocales(
+  locales: LocaleMetadata[],
+  query: string,
+): LocaleMetadata[] {
+  const terms = normalizeSearchText(query).split(' ').filter(Boolean);
+  if (terms.length === 0) return locales;
+
+  return locales.filter((locale) => {
+    const searchableText = normalizeSearchText(
+      [
+        locale.code,
+        locale.endonym,
+        locale.englishName,
+        ...locale.aliases,
+        ...locale.countries.flatMap((country) => [
+          country.name,
+          country.iso2,
+        ]),
+      ].join(' '),
+    );
+    return terms.every((term) => searchableText.includes(term));
+  });
+}
+
+export function localeRegionLabel(locale: LocaleMetadata): string {
+  const countries = locale.countries.map((country) => country.name.trim()).filter(Boolean);
+  return countries.length > 0 ? countries.join(', ') : locale.code.toUpperCase();
+}
+
+function normalizeSearchText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
 export class LocaleService {
   private englishBundle: UiBundle | undefined;
   constructor(private readonly options: LocaleServiceOptions) {}

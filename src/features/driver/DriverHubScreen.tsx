@@ -79,7 +79,15 @@ export function DriverHubScreen({
 
   const currency = finances.currency ?? 'KES';
   return (
-    <View testID={testID} style={{ backgroundColor: theme.canvas, padding: spacing.x3 }}>
+    <View
+      testID={testID}
+      style={{
+        backgroundColor: theme.canvas,
+        paddingHorizontal: spacing.x3,
+        paddingTop: spacing.x6,
+        paddingBottom: spacing.x3,
+      }}
+    >
       {isOffline ? (
         <View style={{ marginBottom: spacing.x3 }}>
           <ConnectivityBanner

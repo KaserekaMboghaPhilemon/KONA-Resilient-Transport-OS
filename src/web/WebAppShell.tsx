@@ -77,6 +77,7 @@ function WebAppShellContent({
       }}
     >
       <View
+        testID={`${testID}-header`}
         style={{
           minHeight: 64,
           borderBottomWidth: 1,
@@ -90,7 +91,10 @@ function WebAppShellContent({
           gap: spacing.x2,
         }}
       >
-        <Text style={[typography.heading, { color: theme.textPrimary }]}>
+        <Text
+          testID={`${testID}-brand`}
+          style={[typography.heading, { color: theme.textPrimary }]}
+        >
           KONA
         </Text>
         <Text
@@ -170,7 +174,14 @@ function WebAppShellContent({
           ))}
         </View>
 
-        <View style={{ flex: 1, minWidth: 240, padding: spacing.x4 }}>
+        <View
+          style={{
+            flex: 1,
+            minWidth: 240,
+            padding: spacing.x4,
+            backgroundColor: theme.canvas,
+          }}
+        >
           <View
             testID={`${testID}-preferences`}
             style={{

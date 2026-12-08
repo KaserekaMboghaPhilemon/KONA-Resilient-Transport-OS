@@ -4,6 +4,7 @@ import { useTheme } from '../../hooks/useTheme';
 import type { LocaleMetadata } from '../../client/types';
 import { radii, spacing, touchTargets } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
+import { localeRegionLabel } from './localeService';
 
 export interface LanguageChipProps {
   locale: LocaleMetadata;
@@ -21,7 +22,7 @@ export function LanguageChip({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Language ${locale.endonym}`}
+      accessibilityLabel={`Language ${locale.endonym} (${locale.englishName}), ${localeRegionLabel(locale)}`}
       onPress={onPress}
       testID={testID}
       style={({ pressed }) => ({
@@ -34,6 +35,7 @@ export function LanguageChip({
         borderRadius: radii.pill,
         backgroundColor: theme.surface,
         paddingHorizontal: spacing.x3,
+        paddingVertical: spacing.x2,
         opacity: pressed ? 0.75 : 1,
       })}
     >
@@ -53,12 +55,20 @@ export function LanguageChip({
           </Text>
         ))}
       </View>
-      <Text
-        numberOfLines={1}
-        style={[typography.label, { color: theme.textPrimary }]}
-      >
-        {locale.endonym}
-      </Text>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text
+          numberOfLines={1}
+          style={[typography.label, { color: theme.textPrimary }]}
+        >
+          {locale.endonym}
+        </Text>
+        <Text
+          numberOfLines={1}
+          style={[typography.caption, { color: theme.textSecondary }]}
+        >
+          {`${locale.englishName} · ${localeRegionLabel(locale)}`}
+        </Text>
+      </View>
       {locale.rtl ? (
         <View
           testID={`${testID}-rtl`}

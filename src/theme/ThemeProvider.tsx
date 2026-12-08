@@ -45,6 +45,19 @@ export function ThemeProvider({
   );
 
   useEffect(() => {
+    if (!preferencesProp) return;
+    const nextPreferences = { ...defaultPreferences, ...preferencesProp };
+    setPreferences((current) =>
+      current.theme === nextPreferences.theme &&
+      current.highContrast === nextPreferences.highContrast &&
+      current.lowData === nextPreferences.lowData &&
+      current.reduceMotion === nextPreferences.reduceMotion
+        ? current
+        : nextPreferences,
+    );
+  }, [preferencesProp]);
+
+  useEffect(() => {
     const subscription = Appearance.addChangeListener(({ colorScheme }) => {
       setSystemMode(colorScheme === 'dark' ? 'dark' : 'light');
     });

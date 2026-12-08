@@ -84,6 +84,7 @@ jest.mock('react-native', () => {
 });
 
 import { cleanup, render, userEvent } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 import { FrontendStagePreview } from '../../src/preview/FrontendStagePreview';
 
 afterEach(() => {
@@ -116,12 +117,52 @@ describe('Frontend stage preview integration', () => {
     }
 
     await user.press(view.getByTestId('frontend-shell-theme-dark'));
+    expect(view.getByTestId('frontend-shell').props.style.backgroundColor).toBe(
+      '#151C20',
+    );
+    expect(
+      view.getByTestId('frontend-shell-header').props.style.backgroundColor,
+    ).toBe('#202A30');
+    expect(view.getByTestId('frontend-shell-nav').props.style.backgroundColor).toBe(
+      '#202A30',
+    );
+
     await user.press(view.getByTestId('frontend-shell-high-contrast'));
+    expect(view.getByTestId('frontend-shell').props.style.backgroundColor).toBe(
+      '#000000',
+    );
+    expect(
+      view.getByTestId('frontend-shell-header').props.style.backgroundColor,
+    ).toBe('#050505');
+    expect(
+      view.getByTestId('frontend-shell-nav').props.style.borderRightColor,
+    ).toBe(
+      '#B3C3BE',
+    );
+
+    await user.press(view.getByTestId('frontend-shell-nav-driver'));
+    const heroStyle = StyleSheet.flatten(
+      view.getByTestId('stage-driver-hero').props.style,
+    );
+    const headingStyle = StyleSheet.flatten(
+      view.getByTestId('stage-driver-hero-title').props.style,
+    );
+    expect(heroStyle.backgroundColor).toBe('#050505');
+    expect(heroStyle.borderColor).toBe('#B3C3BE');
+    expect(headingStyle.color).toBe('#FFFFFF');
+    expect(view.getByTestId('stage-driver').props.style.paddingTop).toBe(24);
+
     await user.press(view.getByTestId('frontend-shell-low-data'));
     await user.press(view.getByTestId('frontend-shell-reduce-motion'));
     await user.press(view.getByTestId('frontend-shell-offline-toggle'));
 
     expect(view.getByTestId('frontend-shell-offline')).toBeTruthy();
+
+    await user.press(view.getByTestId('frontend-shell-nav-driver'));
+    expect(view.getByTestId('stage-driver-hero-title').props.children).toBe(
+      'Shift offline',
+    );
+    expect(view.getByTestId('stage-driver').props.style.paddingTop).toBe(24);
 
     await user.press(view.getByTestId('frontend-shell-nav-passenger'));
     expect(view.getByTestId('stage-passenger')).toBeTruthy();

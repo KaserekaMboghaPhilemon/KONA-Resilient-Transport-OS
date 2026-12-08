@@ -2,33 +2,51 @@ import React from 'react';
 
 jest.mock('react-native', () => {
   const React = require('react') as typeof import('react');
-  const View = ({ children, ...props }: any) =>
-    React.createElement('View', props, children);
-  const Text = ({ children, ...props }: any) =>
-    React.createElement('Text', props, children);
-  const Pressable = ({
-    children,
-    style,
-    onPress,
-    testID,
-    accessibilityLabel,
-    ...props
-  }: any) =>
+  type PressState = { pressed: boolean };
+  type Content = React.ReactNode | ((state: PressState) => React.ReactNode);
+  type Style = unknown | ((state: PressState) => unknown);
+  type NativeProps = {
+    children?: Content;
+    style?: Style;
+    onPress?: () => void;
+    testID?: string;
+    accessibilityLabel?: string;
+    value?: string;
+    onChangeText?: (value: string) => void;
+    visible?: boolean;
+    [key: string]: unknown;
+  };
+  const resolveContent = (children: Content | undefined) =>
+    typeof children === 'function' ? children({ pressed: false }) : children;
+  const View = ({ children, ...props }: NativeProps) =>
+    React.createElement('View', props, resolveContent(children));
+  const Text = ({ children, ...props }: NativeProps) =>
+    React.createElement('Text', props, resolveContent(children));
+  const Pressable = ({ children, style, ...props }: NativeProps) =>
     React.createElement(
       'Pressable',
       {
         ...props,
-        onPress,
-        testID,
-        accessibilityLabel,
         style: typeof style === 'function' ? style({ pressed: false }) : style,
       },
-      typeof children === 'function' ? children({ pressed: false }) : children,
+      resolveContent(children),
     );
-  const TextInput = (props: any) =>
+  const TextInput = (props: NativeProps) =>
     React.createElement('TextInput', props);
-  const Modal = ({ children, visible, ...props }: any) =>
-    visible ? React.createElement('Modal', props, children) : null;
+  const Modal = ({ children, visible, ...props }: NativeProps) =>
+    visible
+      ? React.createElement('Modal', props, resolveContent(children))
+      : null;
+  const flatten = (style: unknown) => {
+    const styles = Array.isArray(style) ? style.flat(Infinity) : [style];
+    return styles.reduce<Record<string, unknown>>(
+      (acc, entry) =>
+        entry && typeof entry === 'object' && !Array.isArray(entry)
+          ? { ...acc, ...entry }
+          : acc,
+      {},
+    );
+  };
   return {
     View,
     Text,
@@ -40,17 +58,8 @@ jest.mock('react-native', () => {
       addChangeListener: () => ({ remove: () => undefined }),
     },
     StyleSheet: {
-      create: (styles: any) => styles,
-      flatten: (style: any) =>
-        (Array.isArray(style)
-          ? style.flat(Infinity).reduce(
-              (acc: any, entry: any) =>
-                entry && typeof entry === 'object'
-                  ? { ...acc, ...entry }
-                  : acc,
-              {},
-            )
-          : style ?? {}),
+      create: (styles: unknown) => styles,
+      flatten,
     },
   };
 });
@@ -142,9 +151,12 @@ describe('FE-2 i18n switcher', () => {
       <ThemeProvider preferences={{ theme: 'light' }}>
         <LanguageChip locale={swahili} onPress={() => undefined} testID="sw-chip" />
         <LanguageChip locale={arabic} onPress={() => undefined} testID="ar-chip" />
+        <LanguageChip locale={dinka} onPress={() => undefined} testID="din-chip" />
       </ThemeProvider>,
     );
     expect(view.getByText('Kiswahili')).toBeTruthy();
+    expect(view.getByText('Swahili · Kenya, Tanzania, Uganda')).toBeTruthy();
+    expect(view.getByText('Dinka · South Sudan')).toBeTruthy();
     expect(view.getByTestId('sw-chip-flags')).toBeTruthy();
     expect(view.getByTestId('ar-chip-rtl')).toBeTruthy();
   });
@@ -162,7 +174,7 @@ describe('FE-2 i18n switcher', () => {
         <LanguageSwitcherModal
           visible
           locales={[swahili, arabic, dinka, nuer]}
-          activeLocaleCode="en"
+          activeLocaleCode="sw"
           cached
           error="Network unavailable."
           onClose={() => undefined}
@@ -172,11 +184,23 @@ describe('FE-2 i18n switcher', () => {
       </ThemeProvider>,
     );
     expect(view.getByTestId('switcher-cached')).toBeTruthy();
+    expect(view.getByTestId('switcher-active-locale')).toBeTruthy();
     const search = view.getByTestId('switcher-search');
     await act(async () => {
       search.props.onChangeText('Dinka');
     });
     expect(view.getByTestId('switcher-din')).toBeTruthy();
+    expect(view.queryByTestId('switcher-empty')).toBeNull();
+    await act(async () => {
+      search.props.onChangeText('DIN');
+    });
+    expect(view.getByTestId('switcher-din')).toBeTruthy();
+    expect(view.queryByTestId('switcher-empty')).toBeNull();
+    await act(async () => {
+      search.props.onChangeText('ET');
+    });
+    expect(view.getByTestId('switcher-nus')).toBeTruthy();
+    expect(view.queryByTestId('switcher-empty')).toBeNull();
     await act(async () => {
       search.props.onChangeText('South Sudan');
     });

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -11,6 +11,7 @@ import type { LocaleMetadata } from '../../client/types';
 import { radii, spacing, touchTargets } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { KSkeleton, KEmptyState } from '../../components/ui/primitives';
+import { localeRegionLabel, searchLocales } from './localeService';
 
 export interface LanguageSwitcherModalProps {
   visible: boolean;
@@ -37,22 +38,14 @@ export function LanguageSwitcherModal({
 }: LanguageSwitcherModalProps) {
   const { theme } = useTheme();
   const [query, setQuery] = useState('');
-  const filtered = useMemo(() => {
-    const needle = query.trim().toLocaleLowerCase();
-    if (!needle) return locales;
-    return locales.filter((locale) =>
-      [
-        locale.code,
-        locale.endonym,
-        locale.englishName,
-        ...locale.aliases,
-        ...locale.countries.map((country) => country.name),
-        ...locale.countries.map((country) => country.iso2),
-      ].some((value) =>
-        value.toLocaleLowerCase().includes(needle),
-      ),
-    );
-  }, [locales, query]);
+  const filtered = useMemo(() => searchLocales(locales, query), [locales, query]);
+  const activeLocale = locales.find(
+    (locale) => locale.code.toLowerCase() === activeLocaleCode.trim().toLowerCase(),
+  );
+
+  useEffect(() => {
+    if (visible) setQuery('');
+  }, [visible]);
 
   return (
     <Modal
@@ -87,9 +80,23 @@ export function LanguageSwitcherModal({
               justifyContent: 'space-between',
             }}
           >
-            <Text style={[typography.heading, { color: theme.textPrimary }]}>
-              Language
-            </Text>
+            <View style={{ flex: 1, paddingRight: spacing.x2 }}>
+              <Text style={[typography.heading, { color: theme.textPrimary }]}>
+                Choose language
+              </Text>
+              {activeLocale ? (
+                <Text
+                  testID={`${testID}-active-locale`}
+                  numberOfLines={2}
+                  style={[
+                    typography.caption,
+                    { color: theme.textSecondary, marginTop: spacing.x1 },
+                  ]}
+                >
+                  {`${activeLocale.endonym} (${activeLocale.englishName}) · ${localeRegionLabel(activeLocale)}`}
+                </Text>
+              ) : null}
+            </View>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Close language switcher"
@@ -133,7 +140,7 @@ export function LanguageSwitcherModal({
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Search endonym, language, or country"
+            placeholder="Search language, code, or country"
             placeholderTextColor={theme.textSecondary}
             accessibilityLabel="Search languages"
             testID={`${testID}-search`}
@@ -202,8 +209,9 @@ export function LanguageSwitcherModal({
                         typography.caption,
                         { color: theme.textSecondary, marginTop: spacing.x1 },
                       ]}
+                      numberOfLines={1}
                     >
-                      {locale.englishName}
+                      {`${locale.englishName} · ${localeRegionLabel(locale)}`}
                     </Text>
                   </View>
                   <View

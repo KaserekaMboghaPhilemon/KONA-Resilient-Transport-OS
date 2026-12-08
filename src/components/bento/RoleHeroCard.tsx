@@ -38,6 +38,7 @@ export function RoleHeroCard({
             {role === 'passenger' ? 'Passenger hub' : 'Driver hub'}
           </Text>
           <Text
+            testID={`${testID}-title`}
             style={[
               typography.heading,
               { color: theme.textPrimary, marginTop: spacing.x1 },
