@@ -14,14 +14,16 @@
     "resolveJsonModule": true,
     "skipLibCheck": true,
     "outDir": "dist",
-    "rootDir": "src",
+    "rootDir": ".",
     "types": [
       "jest",
       "node"
     ]
   },
   "include": [
-    "src/**/*"
+    "App.tsx",
+    "src/**/*",
+    "tests/**/*"
   ],
   "exclude": [
     "node_modules",

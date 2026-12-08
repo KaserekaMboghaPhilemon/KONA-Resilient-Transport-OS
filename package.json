@@ -6,7 +6,7 @@
   "main": "expo/AppEntry",
   "scripts": {
     "dev": "ts-node-dev --respawn --transpile-only --project tsconfig.dev.json src/index.ts",
-    "build": "tsc --project tsconfig.dev.json",
+    "build": "tsc --project tsconfig.build.json",
     "start": "node dist/index.js",
     "start:expo": "expo start",
     "start:expo:tunnel": "expo start --tunnel",
