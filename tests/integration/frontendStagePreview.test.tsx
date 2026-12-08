@@ -64,6 +64,7 @@ jest.mock('react-native', () => {
       getColorScheme: () => 'light',
       addChangeListener: () => ({ remove: () => undefined }),
     },
+    Platform: { OS: 'web' },
     Dimensions: {
       get: () => ({ width: 390, height: 844 }),
     },
@@ -115,6 +116,25 @@ describe('Frontend stage preview integration', () => {
       await user.press(view.getByTestId(`frontend-shell-nav-${section}`));
       expect(view.getByTestId(stageTestId)).toBeTruthy();
     }
+
+    await user.press(view.getByTestId('frontend-shell-nav-language'));
+    await user.press(view.getByTestId('stage-language-chip'));
+    const languageSearch = view.getByTestId('stage-language-modal-search');
+    await user.type(languageSearch, 'dinka');
+    expect(view.getByTestId('stage-language-modal-din')).toBeTruthy();
+    expect(view.queryByTestId('stage-language-modal-empty')).toBeNull();
+
+    await user.clear(languageSearch);
+    await user.type(languageSearch, 'Uganda');
+    expect(view.getByTestId('stage-language-modal-lg')).toBeTruthy();
+    expect(view.getByTestId('stage-language-modal-sw')).toBeTruthy();
+
+    await user.clear(languageSearch);
+    await user.type(languageSearch, 'Luganda');
+    await user.press(view.getByTestId('stage-language-modal-lg'));
+    expect(view.getByText('Luganda · Uganda')).toBeTruthy();
+    expect(view.getByText('Omugenzi')).toBeTruthy();
+    expect(view.getByText('KONA Transport')).toBeTruthy();
 
     await user.press(view.getByTestId('frontend-shell-theme-dark'));
     expect(view.getByTestId('frontend-shell').props.style.backgroundColor).toBe(
@@ -168,5 +188,30 @@ describe('Frontend stage preview integration', () => {
     expect(view.getByTestId('stage-passenger')).toBeTruthy();
 
     await user.press(view.getByTestId('frontend-shell-theme-light'));
+  });
+
+  it('visibly selects reduce motion and removes web transitions', async () => {
+    const user = userEvent.setup({ delay: 0 });
+    const view = await render(<FrontendStagePreview />);
+    const reduceMotion = view.getByTestId('frontend-shell-reduce-motion');
+
+    expect(reduceMotion.props.accessibilityState.selected).toBe(false);
+    await user.press(reduceMotion);
+    expect(
+      view.getByTestId('frontend-shell-reduce-motion').props.accessibilityState
+        .selected,
+    ).toBe(true);
+    expect(view.getByText('✓ Reduce Motion')).toBeTruthy();
+    expect(view.getByTestId('frontend-shell').props.style.transitionDuration).toBe(
+      '0ms',
+    );
+    expect(
+      view.getByTestId('frontend-shell').props.style.transitionProperty,
+    ).toBe('none');
+
+    await user.press(view.getByTestId('frontend-shell-reduce-motion'));
+    expect(
+      view.getByTestId('frontend-shell').props.style.transitionDuration,
+    ).toBe('180ms');
   });
 });

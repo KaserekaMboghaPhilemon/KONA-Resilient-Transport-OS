@@ -4,6 +4,7 @@ import { useTheme } from '../../hooks/useTheme';
 import { radii, spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { KCard } from '../ui/primitives';
+import { webMotionStyle } from '../../theme/motion';
 
 export interface RoleHeroCardProps {
   role: 'passenger' | 'driver';
@@ -34,14 +35,26 @@ export function RoleHeroCard({
         }}
       >
         <View style={{ flex: 1 }}>
-          <Text style={[typography.caption, { color: theme.textSecondary }]}>
+          <Text
+            style={[
+              typography.caption,
+              {
+                color: theme.textSecondary,
+                ...webMotionStyle(theme.motionEnabled),
+              },
+            ]}
+          >
             {role === 'passenger' ? 'Passenger hub' : 'Driver hub'}
           </Text>
           <Text
             testID={`${testID}-title`}
             style={[
               typography.heading,
-              { color: theme.textPrimary, marginTop: spacing.x1 },
+              {
+                color: theme.textPrimary,
+                marginTop: spacing.x1,
+                ...webMotionStyle(theme.motionEnabled),
+              },
             ]}
           >
             {title}
@@ -50,7 +63,11 @@ export function RoleHeroCard({
             <Text
               style={[
                 typography.body,
-                { color: theme.textSecondary, marginTop: spacing.x2 },
+                {
+                  color: theme.textSecondary,
+                  marginTop: spacing.x2,
+                  ...webMotionStyle(theme.motionEnabled),
+                },
               ]}
             >
               {subtitle}

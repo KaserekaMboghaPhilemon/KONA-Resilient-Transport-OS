@@ -13,6 +13,46 @@ import { HelplineScreen } from '../features/helpline/HelplineScreen';
 import { ConnectivityBanner } from '../components/feedback/ConnectivityBanner';
 import { OutboxStatusCard } from '../components/feedback/OutboxStatusCard';
 
+const PREVIEW_LOCALES: LocaleMetadata[] = [
+  {
+    code: 'sw',
+    endonym: 'Kiswahili',
+    englishName: 'Swahili',
+    aliases: ['Swahili'],
+    category: 'national_official',
+    countries: [
+      { iso2: 'KE', name: 'Kenya', flag: '🇰🇪' },
+      { iso2: 'TZ', name: 'Tanzania', flag: '🇹🇿' },
+      { iso2: 'UG', name: 'Uganda', flag: '🇺🇬' },
+    ],
+    flags: ['🇰🇪', '🇹🇿', '🇺🇬'],
+    rtl: false,
+    hasCustomUiBundle: true,
+  },
+  {
+    code: 'lg',
+    endonym: 'Luganda',
+    englishName: 'Luganda',
+    aliases: ['Ganda'],
+    category: 'regional_indigenous',
+    countries: [{ iso2: 'UG', name: 'Uganda', flag: '🇺🇬' }],
+    flags: ['🇺🇬'],
+    rtl: false,
+    hasCustomUiBundle: true,
+  },
+  {
+    code: 'din',
+    endonym: 'Thuɔŋjäŋ',
+    englishName: 'Dinka',
+    aliases: ['Jieng', 'Thuongjang'],
+    category: 'regional_indigenous',
+    countries: [{ iso2: 'SS', name: 'South Sudan', flag: '🇸🇸' }],
+    flags: ['🇸🇸'],
+    rtl: false,
+    hasCustomUiBundle: false,
+  },
+];
+
 export interface FrontendStagePreviewProps {
   initialSection?: WebNavigationItem;
   initialOffline?: boolean;
@@ -30,20 +70,9 @@ export function FrontendStagePreview({
   });
   const [offline, setOffline] = useState(initialOffline);
   const [languageOpen, setLanguageOpen] = useState(false);
-  const swahili: LocaleMetadata = {
-    code: 'sw',
-    endonym: 'Kiswahili',
-    englishName: 'Swahili',
-    aliases: ['Swahili'],
-    category: 'national_official',
-    countries: [
-      { iso2: 'KE', name: 'Kenya', flag: '🇰🇪' },
-      { iso2: 'TZ', name: 'Tanzania', flag: '🇹🇿' },
-    ],
-    flags: ['🇰🇪', '🇹🇿'],
-    rtl: false,
-    hasCustomUiBundle: true,
-  };
+  const selectedLocale =
+    PREVIEW_LOCALES.find((locale) => locale.code === preferences.locale) ??
+    PREVIEW_LOCALES[0];
 
   const paymentIntent: PaymentIntent = {
     intent_id: '550e8400-e29b-41d4-a716-446655440100',
@@ -120,17 +149,23 @@ export function FrontendStagePreview({
             return (
               <View testID="stage-language">
                 <LanguageChip
-                  locale={swahili}
+                  locale={selectedLocale}
                   onPress={() => setLanguageOpen(true)}
                   testID="stage-language-chip"
                 />
                 <LanguageSwitcherModal
                   visible={languageOpen}
-                  locales={[swahili]}
-                  activeLocaleCode="sw"
+                  locales={PREVIEW_LOCALES}
+                  activeLocaleCode={selectedLocale.code}
                   cached={offline}
                   onClose={() => setLanguageOpen(false)}
-                  onSelect={() => setLanguageOpen(false)}
+                  onSelect={(locale) => {
+                    setPreferences((current) => ({
+                      ...current,
+                      locale: locale.code,
+                    }));
+                    setLanguageOpen(false);
+                  }}
                   testID="stage-language-modal"
                 />
               </View>

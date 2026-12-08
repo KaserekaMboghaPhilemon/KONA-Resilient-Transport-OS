@@ -11,6 +11,7 @@ import { radii, spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { PaymentRailSelector } from './PaymentRailSelector';
 import { PaymentReceiptCard } from './PaymentReceiptCard';
+import { webMotionStyle } from '../../theme/motion';
 
 export interface MultiRailCheckoutModalProps {
   visible: boolean;
@@ -38,7 +39,12 @@ export function MultiRailCheckoutModal({
   const [phone, setPhone] = useState('');
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType={theme.preferences.reduceMotion ? 'none' : 'slide'}
+      onRequestClose={onClose}
+    >
       <View
         testID={testID}
         style={{
@@ -55,6 +61,7 @@ export function MultiRailCheckoutModal({
             borderWidth: 1,
             borderColor: theme.border,
             padding: spacing.x4,
+            ...webMotionStyle(theme.motionEnabled),
           }}
         >
           <Text style={[typography.heading, { color: theme.textPrimary }]}>

@@ -11,6 +11,7 @@ import {
 import { useTheme } from '../../hooks/useTheme';
 import { radii, spacing, touchTargets } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
+import { webMotionStyle } from '../../theme/motion';
 
 export interface KButtonProps {
   label: string;
@@ -63,6 +64,7 @@ export function KButton({
           justifyContent: 'center',
           flexDirection: 'row',
           opacity: disabled || loading ? 0.65 : 1,
+          ...webMotionStyle(theme.motionEnabled),
         },
         style,
       ]}
@@ -106,6 +108,7 @@ export function KCard({ children, style, testID }: KCardProps) {
           borderWidth: 1,
           borderColor: theme.border,
           padding: spacing.x4,
+          ...webMotionStyle(theme.motionEnabled),
           ...(theme.shadow === 'subtle'
             ? {
                 shadowColor: '#52635F',

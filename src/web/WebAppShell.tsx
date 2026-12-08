@@ -5,6 +5,7 @@ import { useTheme } from '../hooks/useTheme';
 import type { DisplayPreferences } from '../client/types';
 import { radii, spacing, touchTargets } from '../theme/spacing';
 import { typography } from '../theme/typography';
+import { webMotionStyle } from '../theme/motion';
 
 export type WebNavigationItem =
   | 'passenger'
@@ -35,6 +36,28 @@ const NAV_ITEMS: Array<{ id: WebNavigationItem; label: string }> = [
   { id: 'helpline', label: 'Helpline' },
 ];
 
+const LOCALIZED_SHELL_COPY: Record<
+  string,
+  { appName: string; navLabels: Partial<Record<WebNavigationItem, string>> }
+> = {
+  sw: {
+    appName: 'Usafiri wa KONA',
+    navLabels: {
+      passenger: 'Abiria',
+      community: 'Jamii',
+      helpline: 'Laini ya msaada',
+    },
+  },
+  lg: {
+    appName: 'KONA Transport',
+    navLabels: {
+      passenger: 'Omugenzi',
+      community: 'Ekibiina',
+      helpline: 'Omulanga gw’obuyambi',
+    },
+  },
+};
+
 export function WebAppShell(props: WebAppShellProps) {
   return (
     <ThemeProvider preferences={props.preferences}>
@@ -54,6 +77,10 @@ function WebAppShellContent({
 }: WebAppShellProps) {
   const { theme } = useTheme();
   const [section, setSection] = useState<WebNavigationItem>(initialSection);
+  const localizedCopy = preferences.locale
+    ? LOCALIZED_SHELL_COPY[preferences.locale]
+    : undefined;
+  const motionStyle = webMotionStyle(theme.motionEnabled);
   const modeLabel =
     preferences.theme === 'dark'
       ? 'Dark'
@@ -74,6 +101,7 @@ function WebAppShellContent({
         flex: 1,
         minWidth: 320,
         backgroundColor: theme.canvas,
+        ...motionStyle,
       }}
     >
       <View
@@ -83,6 +111,7 @@ function WebAppShellContent({
           borderBottomWidth: 1,
           borderBottomColor: theme.border,
           backgroundColor: theme.surface,
+          ...motionStyle,
           paddingHorizontal: spacing.x4,
           paddingVertical: spacing.x2,
           flexDirection: 'row',
@@ -95,7 +124,7 @@ function WebAppShellContent({
           testID={`${testID}-brand`}
           style={[typography.heading, { color: theme.textPrimary }]}
         >
-          KONA
+          {localizedCopy?.appName ?? 'KONA'}
         </Text>
         <Text
           testID={`${testID}-offline`}
@@ -147,6 +176,7 @@ function WebAppShellContent({
             borderRightColor: theme.border,
             backgroundColor: theme.surface,
             padding: spacing.x3,
+            ...motionStyle,
           }}
         >
           {NAV_ITEMS.map((item) => (
@@ -165,10 +195,11 @@ function WebAppShellContent({
                 backgroundColor: section === item.id ? theme.surfaceRaised : theme.surface,
                 marginBottom: spacing.x2,
                 paddingHorizontal: spacing.x3,
+                ...motionStyle,
               }}
             >
               <Text style={[typography.label, { color: theme.textPrimary }]}>
-                {item.label}
+                {localizedCopy?.navLabels[item.id] ?? item.label}
               </Text>
             </Pressable>
           ))}
@@ -180,6 +211,7 @@ function WebAppShellContent({
             minWidth: 240,
             padding: spacing.x4,
             backgroundColor: theme.canvas,
+            ...motionStyle,
           }}
         >
           <View
@@ -189,6 +221,7 @@ function WebAppShellContent({
               flexWrap: 'wrap',
               gap: spacing.x2,
               marginBottom: spacing.x4,
+              ...motionStyle,
             }}
           >
             <PreferenceButton
@@ -254,14 +287,22 @@ function PreferenceButton({
         minHeight: touchTargets.minimum,
         justifyContent: 'center',
         alignItems: 'center',
-        borderWidth: 1,
+        borderWidth: active ? 2 : 1,
         borderColor: active ? theme.primary : theme.border,
         borderRadius: radii.md,
-        backgroundColor: active ? theme.surfaceRaised : theme.surface,
+        backgroundColor: active ? theme.primary : theme.surface,
         paddingHorizontal: spacing.x3,
+        ...webMotionStyle(theme.motionEnabled),
       }}
     >
-      <Text style={[typography.label, { color: theme.textPrimary }]}>{label}</Text>
+      <Text
+        style={[
+          typography.label,
+          { color: active ? theme.textInverse : theme.textPrimary },
+        ]}
+      >
+        {active ? `✓ ${label}` : label}
+      </Text>
     </Pressable>
   );
 }

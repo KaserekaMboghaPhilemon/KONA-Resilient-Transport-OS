@@ -12,6 +12,7 @@ import { radii, spacing, touchTargets } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { KSkeleton, KEmptyState } from '../../components/ui/primitives';
 import { localeRegionLabel, searchLocales } from './localeService';
+import { webMotionStyle } from '../../theme/motion';
 
 export interface LanguageSwitcherModalProps {
   visible: boolean;
@@ -71,6 +72,7 @@ export function LanguageSwitcherModal({
             borderWidth: 1,
             borderColor: theme.border,
             padding: spacing.x4,
+            ...webMotionStyle(theme.motionEnabled),
           }}
         >
           <View

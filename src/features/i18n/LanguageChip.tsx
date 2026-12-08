@@ -5,6 +5,7 @@ import type { LocaleMetadata } from '../../client/types';
 import { radii, spacing, touchTargets } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { localeRegionLabel } from './localeService';
+import { webMotionStyle } from '../../theme/motion';
 
 export interface LanguageChipProps {
   locale: LocaleMetadata;
@@ -37,6 +38,7 @@ export function LanguageChip({
         paddingHorizontal: spacing.x3,
         paddingVertical: spacing.x2,
         opacity: pressed ? 0.75 : 1,
+        ...webMotionStyle(theme.motionEnabled),
       })}
     >
       <View

@@ -3,6 +3,7 @@ import { Pressable, Text, View, type StyleProp, type ViewStyle } from 'react-nat
 import { useTheme } from '../../hooks/useTheme';
 import { radii, spacing, touchTargets } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
+import { webMotionStyle } from '../../theme/motion';
 
 export interface BentoTileProps {
   title: string;
@@ -32,6 +33,7 @@ export function BentoTile({
         {
           minHeight: 96,
           flex: span,
+          ...webMotionStyle(theme.motionEnabled),
           minWidth: 0,
           backgroundColor: theme.surface,
           borderColor: theme.border,
@@ -39,6 +41,7 @@ export function BentoTile({
           borderRadius: radii.lg,
           padding: spacing.x4,
           justifyContent: 'space-between',
+          ...webMotionStyle(theme.motionEnabled),
         },
         style,
       ]}
