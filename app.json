@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "KONA",
+    "slug": "kona-resilient-transport-os",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "org.kona.resilienttransport"
+    },
+    "android": {
+      "package": "org.kona.resilienttransport"
+    },
+    "web": {
+      "name": "KONA",
+      "shortName": "KONA",
+      "description": "KONA resilient transport preview"
+    }
+  }
+}
