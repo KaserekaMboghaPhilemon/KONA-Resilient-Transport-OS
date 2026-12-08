@@ -71,6 +71,9 @@ jobs:
       - name: Build backend
         run: npm run build
 
+      - name: Verify backend entry point
+        run: test -s dist/index.js
+
       - name: Start backend for integration and system verification
         run: |
           npm start > backend.log 2>&1 &
