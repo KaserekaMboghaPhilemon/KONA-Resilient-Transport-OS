@@ -4,7 +4,9 @@ import type { DisplayPreferences, LocaleMetadata, PaymentIntent } from '../clien
 import { WebAppShell, type WebNavigationItem } from '../web/WebAppShell';
 import {
   PassengerHubScreen,
-  type PassengerRideTier,
+  type PassengerBookingDraft,
+  type PassengerBroadcastState,
+  type PassengerTerrainType,
 } from '../features/passenger/PassengerHubScreen';
 import { DriverHubScreen } from '../features/driver/DriverHubScreen';
 import { AdminDashboardScreen } from '../features/admin/AdminDashboardScreen';
@@ -60,21 +62,33 @@ const PREVIEW_LOCALES: LocaleMetadata[] = [
 export interface FrontendStagePreviewProps {
   initialSection?: WebNavigationItem;
   initialOffline?: boolean;
+  initialPassengerBookingState?: PassengerBroadcastState;
 }
 
 export function FrontendStagePreview({
   initialSection = 'passenger',
   initialOffline = false,
+  initialPassengerBookingState = 'empty',
 }: FrontendStagePreviewProps) {
   const [preferences, setPreferences] = useState<DisplayPreferences>({
-    theme: 'light',
+    theme: 'dark',
     highContrast: false,
     lowData: false,
     reduceMotion: false,
   });
   const [offline, setOffline] = useState(initialOffline);
   const [driverOnline, setDriverOnline] = useState(true);
-  const [rideTier, setRideTier] = useState<PassengerRideTier>('standard');
+  const [bookingDraft, setBookingDraft] = useState<PassengerBookingDraft>({
+    pickup: '',
+    destination: '',
+    vehicleTier: 'BODA_BODA',
+    terrainType: 'PAVED',
+    orderMode: 'NORMAL',
+  });
+  const [bookingState, setBookingState] = useState<PassengerBroadcastState>(
+    initialPassengerBookingState,
+  );
+  const [bookingError, setBookingError] = useState<string>();
   const [languageOpen, setLanguageOpen] = useState(false);
   const selectedLocale =
     PREVIEW_LOCALES.find((locale) => locale.code === preferences.locale) ??
@@ -103,6 +117,54 @@ export function FrontendStagePreview({
     created_at: '2026-12-07T00:00:00.000Z',
     updated_at: '2026-12-07T00:00:00.000Z',
   };
+  const terrainAdjustments: Record<PassengerTerrainType, number> = {
+    PAVED: 0,
+    GRAVEL: 8000,
+    MUD_TRACK: 15000,
+  };
+  const tierBaseFares = {
+    BODA_BODA: 45000,
+    SMALL_CAR_TAXI: 120000,
+    MINIBUS_BUS: 60000,
+    CARGO_LORRY: 380000,
+  };
+  const baseFareMinor = tierBaseFares[bookingDraft.vehicleTier];
+  const terrainAdjustmentMinor = terrainAdjustments[bookingDraft.terrainType];
+  const estimate = {
+    tripDistanceMeters: 12_400,
+    pickupDistanceMeters: 1_800,
+    tripEtaMinutes: 28,
+    pickupEtaMinutes: 7,
+    fare: {
+      currency: 'KES',
+      baseMinor: baseFareMinor,
+      terrainAdjustmentMinor,
+      totalMinor: baseFareMinor + terrainAdjustmentMinor,
+    },
+    fareByTierMinor: {
+      BODA_BODA: tierBaseFares.BODA_BODA + terrainAdjustmentMinor,
+      SMALL_CAR_TAXI: tierBaseFares.SMALL_CAR_TAXI + terrainAdjustmentMinor,
+      MINIBUS_BUS: tierBaseFares.MINIBUS_BUS + terrainAdjustmentMinor,
+      CARGO_LORRY: tierBaseFares.CARGO_LORRY + terrainAdjustmentMinor,
+    },
+    terrainAdjustmentsMinor: terrainAdjustments,
+  };
+  const handleBookingDraftChange = (nextDraft: PassengerBookingDraft) => {
+    setBookingDraft(nextDraft);
+    setBookingError(undefined);
+    setBookingState(
+      nextDraft.pickup.trim() && nextDraft.destination.trim() ? 'ready' : 'empty',
+    );
+  };
+  const handleBook = (draft: PassengerBookingDraft) => {
+    if (!draft.pickup.trim() || !draft.destination.trim()) {
+      setBookingError('Enter both pickup and destination.');
+      setBookingState('error');
+      return;
+    }
+    setBookingError(undefined);
+    setBookingState(offline ? 'offline_queued' : 'confirmed');
+  };
 
   return (
     <View testID="frontend-stage-preview" style={{ flex: 1 }}>
@@ -118,13 +180,23 @@ export function FrontendStagePreview({
           if (section === 'passenger') {
             return (
               <PassengerHubScreen
-                tripState={offline ? 'queued_offline' : 'idle_booking'}
+                tripState="idle_booking"
                 displayState={offline ? 'offline' : 'success'}
                 isOffline={offline}
                 offlineQueuedCount={offline ? 3 : 0}
-                rideTier={rideTier}
-                onRideTierChange={setRideTier}
-                onBook={() => undefined}
+                bookingDraft={bookingDraft}
+                bookingState={bookingState}
+                bookingError={bookingError}
+                estimate={estimate}
+                telemetry={{
+                  h3Cell: '8928308280fffff',
+                  bleSignalDbm: -62,
+                  nearbyUnits: 12,
+                }}
+                previewOnly
+                activeLocale={selectedLocale}
+                onBookingDraftChange={handleBookingDraftChange}
+                onBook={handleBook}
                 onPayments={() => navigateToSection('payments')}
                 onLanguage={() => navigateToSection('language')}
                 onCommunity={() => navigateToSection('community')}

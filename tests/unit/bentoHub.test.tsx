@@ -4,6 +4,8 @@ jest.mock('react-native', () => {
   const React = require('react') as typeof import('react');
   const View = ({ children, ...props }: any) => React.createElement('View', props, children);
   const Text = ({ children, ...props }: any) => React.createElement('Text', props, children);
+  const TextInput = (props: import('react-native').TextInputProps) =>
+    React.createElement('TextInput', props);
   const Pressable = ({ children, style, onPress, testID, accessibilityLabel, ...props }: any) =>
     React.createElement(
       'Pressable',
@@ -19,6 +21,7 @@ jest.mock('react-native', () => {
   return {
     View,
     Text,
+    TextInput,
     Pressable,
     ActivityIndicator: (props: any) => React.createElement('ActivityIndicator', props),
     Appearance: {

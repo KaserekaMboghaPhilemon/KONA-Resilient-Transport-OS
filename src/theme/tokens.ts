@@ -30,6 +30,7 @@ export interface SemanticTheme {
   success: string;
   warning: string;
   danger: string;
+  emergency: string;
   info: string;
   disabled: string;
   shadow: 'none' | 'subtle';

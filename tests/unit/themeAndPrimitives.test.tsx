@@ -66,14 +66,17 @@ const preferences = {
 describe('KONA theme and primitives', () => {
   it('resolves Light, Dark, and High-Contrast / Low-Data tokens', () => {
     const light = resolveLightTheme(preferences);
-    expect(light.canvas).toBe('#F3F6F5');
+    expect(light.canvas).toBe('#F8FAFC');
     expect(light.surface).toBe('#FFFFFF');
-    expect(light.textPrimary).toBe('#142321');
+    expect(light.textPrimary).toBe('#0F172A');
+    expect(light.primary).toBe('#BE123C');
 
     const dark = resolveDarkTheme({ ...preferences, theme: 'dark' });
-    expect(dark.canvas).toBe('#151C20');
+    expect(dark.canvas).toBe('#0B0F19');
     expect(dark.canvas).not.toBe('#000000');
-    expect(dark.surfaceRaised).toBe('#2B373E');
+    expect(dark.surfaceRaised).toBe('#1E293B');
+    expect(dark.primary).toBe('#BE123C');
+    expect(dark.emergency).toBe('#EF4444');
 
     const lowData = resolveHighContrastTheme(
       resolveDarkTheme({ ...preferences, theme: 'dark', highContrast: true, lowData: true }),

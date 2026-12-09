@@ -13,7 +13,7 @@ import { resolveLightTheme } from './light';
 import type { SemanticTheme, ThemePreferences } from './tokens';
 
 const defaultPreferences: ThemePreferences = {
-  theme: 'system',
+  theme: 'dark',
   highContrast: false,
   lowData: false,
   reduceMotion: false,

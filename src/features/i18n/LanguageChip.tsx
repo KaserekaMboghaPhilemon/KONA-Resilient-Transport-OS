@@ -19,7 +19,7 @@ export function LanguageChip({
   testID,
 }: LanguageChipProps) {
   const { theme } = useTheme();
-  const primary = locale.flags.slice(0, 2);
+  const primary = locale.flags.slice(0, 3);
   return (
     <Pressable
       accessibilityRole="button"
@@ -43,18 +43,20 @@ export function LanguageChip({
     >
       <View
         testID={`${testID}-flags`}
-        style={{ flexDirection: 'row', marginRight: spacing.x2 }}
+        style={{ flexDirection: 'row', alignItems: 'center', marginRight: spacing.x2 }}
       >
         {primary.map((flag, index) => (
-          <Text
-            key={`${flag}-${index}`}
-            style={{
-              fontSize: 16,
-              marginLeft: index === 0 ? 0 : -spacing.x1,
-            }}
-          >
-            {flag}
-          </Text>
+          <View key={`${flag}-${index}`} style={{ alignItems: 'center', marginLeft: index === 0 ? 0 : spacing.x1 }}>
+            <Text style={{ fontSize: 16, lineHeight: 20 }}>{flag}</Text>
+            {locale.countries[index] ? (
+              <Text
+                testID={`${testID}-flag-${locale.countries[index].iso2}`}
+                style={[typography.caption, { color: theme.textSecondary, fontSize: 8, lineHeight: 10 }]}
+              >
+                {locale.countries[index].iso2}
+              </Text>
+            ) : null}
+          </View>
         ))}
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>

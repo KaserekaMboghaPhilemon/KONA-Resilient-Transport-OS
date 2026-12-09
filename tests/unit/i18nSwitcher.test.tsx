@@ -158,6 +158,10 @@ describe('FE-2 i18n switcher', () => {
     expect(view.getByText('Swahili · Kenya, Tanzania, Uganda')).toBeTruthy();
     expect(view.getByText('Dinka · South Sudan')).toBeTruthy();
     expect(view.getByTestId('sw-chip-flags')).toBeTruthy();
+    expect(view.getByTestId('sw-chip-flag-KE')).toBeTruthy();
+    expect(view.getByTestId('sw-chip-flag-TZ')).toBeTruthy();
+    expect(view.getByText('KE')).toBeTruthy();
+    expect(view.getByText('TZ')).toBeTruthy();
     expect(view.getByTestId('ar-chip-rtl')).toBeTruthy();
   });
 

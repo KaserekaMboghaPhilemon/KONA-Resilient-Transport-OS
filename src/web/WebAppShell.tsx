@@ -129,7 +129,7 @@ function WebAppShellContent({
       >
         <Text
           testID={`${testID}-brand`}
-          style={[typography.heading, { color: theme.textPrimary }]}
+          style={[typography.heading, { color: theme.brand }]}
         >
           {localizedCopy?.appName ?? 'KONA'}
         </Text>

@@ -30,17 +30,34 @@ const RTL_CODES = new Set(['ar', 'he', 'fa', 'ur']);
 export function normalizeLocaleMetadata(
   language: LanguageMetadata,
 ): LocaleMetadata {
+  const countries = language.countries.map((country) => {
+    const iso2 = country.iso2.trim().toUpperCase();
+    return {
+      ...country,
+      iso2,
+      flag: country.flag.trim() || regionalIndicatorFlag(iso2),
+    };
+  });
   return {
     code: language.code,
     endonym: language.native_name,
     englishName: language.english_name,
     aliases: [...language.aliases],
     category: language.category,
-    countries: language.countries.map((country) => ({ ...country })),
-    flags: language.countries.map((country) => country.flag),
+    countries,
+    flags: countries.map((country) => country.flag),
     rtl: RTL_CODES.has(language.code),
     hasCustomUiBundle: language.has_custom_ui_bundle,
   };
+}
+
+export function regionalIndicatorFlag(iso2: string): string {
+  const code = iso2.trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(code)) return '🌐';
+  return String.fromCodePoint(
+    code.codePointAt(0)! - 65 + 0x1F1E6,
+    code.codePointAt(1)! - 65 + 0x1F1E6,
+  );
 }
 
 export function searchLocales(

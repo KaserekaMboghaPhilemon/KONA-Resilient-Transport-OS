@@ -132,19 +132,20 @@ describe('Frontend stage preview integration', () => {
     await user.clear(languageSearch);
     await user.type(languageSearch, 'Luganda');
     await user.press(view.getByTestId('stage-language-modal-lg'));
+    expect(view.getByTestId('stage-language-chip-flag-UG')).toBeTruthy();
     expect(view.getByText('Luganda · Uganda')).toBeTruthy();
     expect(view.getByText('Omugenzi')).toBeTruthy();
     expect(view.getByText('KONA Transport')).toBeTruthy();
 
     await user.press(view.getByTestId('frontend-shell-theme-dark'));
     expect(view.getByTestId('frontend-shell').props.style.backgroundColor).toBe(
-      '#151C20',
+      '#0B0F19',
     );
     expect(
       view.getByTestId('frontend-shell-header').props.style.backgroundColor,
-    ).toBe('#202A30');
+    ).toBe('#111827');
     expect(view.getByTestId('frontend-shell-nav').props.style.backgroundColor).toBe(
-      '#202A30',
+      '#111827',
     );
 
     await user.press(view.getByTestId('frontend-shell-high-contrast'));
@@ -157,7 +158,7 @@ describe('Frontend stage preview integration', () => {
     expect(
       view.getByTestId('frontend-shell-nav').props.style.borderRightColor,
     ).toBe(
-      '#B3C3BE',
+      '#CBD5E1',
     );
 
     await user.press(view.getByTestId('frontend-shell-nav-driver'));
@@ -168,7 +169,7 @@ describe('Frontend stage preview integration', () => {
       view.getByTestId('stage-driver-hero-title').props.style,
     );
     expect(heroStyle.backgroundColor).toBe('#050505');
-    expect(heroStyle.borderColor).toBe('#B3C3BE');
+    expect(heroStyle.borderColor).toBe('#CBD5E1');
     expect(headingStyle.color).toBe('#FFFFFF');
     expect(view.getByTestId('stage-driver').props.style.paddingTop).toBe(24);
 
@@ -186,7 +187,7 @@ describe('Frontend stage preview integration', () => {
     expect(view.getByTestId('stage-passenger')).toBeTruthy();
 
     await user.press(view.getByTestId('frontend-shell-theme-light'));
-  });
+  }, 30_000);
 
   it('visibly selects reduce motion and removes web transitions', async () => {
     const user = userEvent.setup({ delay: 0 });
@@ -219,12 +220,12 @@ describe('Frontend stage preview integration', () => {
       <FrontendStagePreview initialOffline initialSection="passenger" />,
     );
 
-    expect(view.getByTestId('stage-passenger-tier-standard').props.accessibilityState.selected).toBe(
+    expect(view.getByTestId('stage-passenger-tier-BODA_BODA').props.accessibilityState.selected).toBe(
       true,
     );
-    await user.press(view.getByTestId('stage-passenger-tier-family'));
+    await user.press(view.getByTestId('stage-passenger-tier-SMALL_CAR_TAXI'));
     expect(view.getByTestId('stage-passenger-tier-selected').props.children).toBe(
-      'Selected: Family',
+      'Selected fleet tier: Small Car-Taxi',
     );
     await user.press(view.getByTestId('stage-passenger-sos'));
     expect(view.getByTestId('stage-helpline')).toBeTruthy();
@@ -242,5 +243,126 @@ describe('Frontend stage preview integration', () => {
     expect(view.getByTestId('stage-admin-emergency')).toBeTruthy();
     expect(view.getByTestId('stage-admin-connectivity')).toBeTruthy();
     expect(view.getByTestId('stage-admin-outbox')).toBeTruthy();
+  });
+
+  it('builds a preview-only booking draft with fleet, terrain, mode, estimate, and status states', async () => {
+    const user = userEvent.setup({ delay: 0 });
+    const view = await render(<FrontendStagePreview />);
+
+    expect(view.getByTestId('frontend-shell').props.style.backgroundColor).toBe(
+      '#0B0F19',
+    );
+    expect(view.getByTestId('frontend-shell-brand').props.style[1].color).toBe(
+      '#BE123C',
+    );
+    expect(view.getByTestId('stage-passenger-top-header')).toBeTruthy();
+    expect(view.getByTestId('stage-passenger-broadcast-empty')).toBeTruthy();
+    expect(view.getByText('8928308280fffff')).toBeTruthy();
+    expect(view.getByText('H3 PREVIEW')).toBeTruthy();
+    const telemetryBle = view.getByText('-62 dBm · Online');
+    expect(
+      StyleSheet.flatten(telemetryBle.props.style).fontVariant,
+    ).toContain('tabular-nums');
+    expect(
+      view.getByTestId('stage-passenger-telemetry-h3').props.style.backgroundColor,
+    ).toBe('#1E293B');
+    expect(view.getByText('12.4 km')).toBeTruthy();
+    expect(view.getByText('28 min')).toBeTruthy();
+    expect(view.getByText('12 units')).toBeTruthy();
+    expect(view.getByText('KES 450.00')).toBeTruthy();
+    expect(view.getByText('4 pax')).toBeTruthy();
+    expect(view.getByTestId('stage-passenger-map')).toBeTruthy();
+    expect(view.getByTestId('stage-passenger-header-sos').props.style.minHeight).toBeGreaterThanOrEqual(
+      44,
+    );
+    expect(
+      view.getByTestId('stage-passenger-journey-booking').props.accessibilityState
+        .selected,
+    ).toBe(true);
+
+    await user.press(view.getByTestId('stage-passenger-header-sos'));
+    expect(view.getByTestId('stage-passenger-sos-alert')).toBeTruthy();
+    expect(view.getByText('SOS alert · Preview only')).toBeTruthy();
+    await user.press(view.getByTestId('stage-passenger-sos-alert-dismiss'));
+    expect(view.queryByTestId('stage-passenger-sos-alert')).toBeNull();
+
+    await user.press(view.getByTestId('stage-passenger-journey-live'));
+    expect(view.getByTestId('stage-passenger-live-trip')).toBeTruthy();
+    expect(
+      view.getByTestId('stage-passenger-journey-live').props.accessibilityState
+        .selected,
+    ).toBe(true);
+    expect(view.getByText('No live trip yet')).toBeTruthy();
+    expect(view.getByTestId('stage-passenger-language-chip')).toBeTruthy();
+    await user.press(view.getByTestId('stage-passenger-journey-booking'));
+    expect(view.getByTestId('stage-passenger-pickup')).toBeTruthy();
+
+    await user.press(view.getByTestId('stage-passenger-book'));
+    expect(
+      view.getByTestId('stage-passenger-broadcast-description').props.children,
+    ).toBe('Enter both pickup and destination.');
+
+    await user.type(view.getByTestId('stage-passenger-pickup'), 'Kampala');
+    await user.type(view.getByTestId('stage-passenger-destination'), 'Entebbe');
+    expect(view.getByTestId('stage-passenger-estimate')).toBeTruthy();
+    expect(
+      view.getByTestId('stage-passenger-terrain-PAVED').props.accessibilityState
+        .selected,
+    ).toBe(true);
+    expect(
+      view.getByTestId('stage-passenger-mode-NORMAL').props.accessibilityState
+        .selected,
+    ).toBe(true);
+
+    const fleetTierIds = [
+      'BODA_BODA',
+      'SMALL_CAR_TAXI',
+      'MINIBUS_BUS',
+      'CARGO_LORRY',
+    ];
+    for (const tierId of fleetTierIds) {
+      const tier = view.getByTestId(`stage-passenger-tier-${tierId}`);
+      expect(tier.props.style.flexBasis).toBe('47%');
+      expect(tier.props.style.minHeight).toBeGreaterThanOrEqual(44);
+    }
+
+    await user.press(view.getByTestId('stage-passenger-tier-CARGO_LORRY'));
+    await user.press(view.getByTestId('stage-passenger-terrain-MUD_TRACK'));
+    await user.press(view.getByTestId('stage-passenger-mode-EMERGENCY'));
+    expect(
+      view.getByTestId('stage-passenger-mode-EMERGENCY').props.accessibilityState
+        .selected,
+    ).toBe(true);
+    expect(view.getByText('Request emergency ride')).toBeTruthy();
+    expect(view.getByText('Terrain adjustment: KES 150.00')).toBeTruthy();
+
+    await user.press(view.getByTestId('stage-passenger-book'));
+    expect(
+      view.getByTestId('stage-passenger-broadcast-description').props.children,
+    ).toBe('Preview state only: no request was sent to the KONA backend.');
+
+  }, 30_000);
+
+  it('shows an offline queued preview broadcast state', async () => {
+    const user = userEvent.setup({ delay: 0 });
+    const offline = await render(
+      <FrontendStagePreview initialOffline initialSection="passenger" />,
+    );
+    await user.type(offline.getByTestId('stage-passenger-pickup'), 'Gulu');
+    await user.type(offline.getByTestId('stage-passenger-destination'), 'Lira');
+    await user.press(offline.getByTestId('stage-passenger-book'));
+    expect(offline.getAllByText('Offline / queued').length).toBeGreaterThan(0);
+    expect(offline.getByText('Offline · 3 queued')).toBeTruthy();
+    expect(offline.getByText('-62 dBm · Offline')).toBeTruthy();
+  }, 30_000);
+
+  it('shows a loading preview broadcast state', async () => {
+    const loading = await render(
+      <FrontendStagePreview initialPassengerBookingState="loading" />,
+    );
+    expect(loading.getByTestId('stage-passenger-broadcast-loading')).toBeTruthy();
+    expect(
+      loading.getByTestId('stage-passenger-book').props.accessibilityState.busy,
+    ).toBe(true);
   });
 });

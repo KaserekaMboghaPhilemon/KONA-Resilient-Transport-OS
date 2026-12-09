@@ -87,16 +87,27 @@ export function LanguageSwitcherModal({
                 Choose language
               </Text>
               {activeLocale ? (
-                <Text
+                <View
                   testID={`${testID}-active-locale`}
-                  numberOfLines={2}
-                  style={[
-                    typography.caption,
-                    { color: theme.textSecondary, marginTop: spacing.x1 },
-                  ]}
+                  style={{ flexDirection: 'row', alignItems: 'center', marginTop: spacing.x1, flexWrap: 'wrap' }}
                 >
-                  {`${activeLocale.endonym} (${activeLocale.englishName}) · ${localeRegionLabel(activeLocale)}`}
-                </Text>
+                  {activeLocale.countries.slice(0, 2).map((country) => (
+                    <View
+                      key={country.iso2}
+                      testID={`${testID}-active-flag-${country.iso2}`}
+                      style={{ alignItems: 'center', marginRight: spacing.x1 }}
+                    >
+                      <Text style={{ fontSize: 16, lineHeight: 20 }}>{country.flag}</Text>
+                      <Text style={[typography.caption, { color: theme.textSecondary, fontSize: 8 }]}>{country.iso2}</Text>
+                    </View>
+                  ))}
+                  <Text
+                    numberOfLines={2}
+                    style={[typography.caption, { color: theme.textSecondary, flexShrink: 1 }]}
+                  >
+                    {`${activeLocale.endonym} (${activeLocale.englishName}) · ${localeRegionLabel(activeLocale)}`}
+                  </Text>
+                </View>
               ) : null}
             </View>
             <Pressable
@@ -221,15 +232,18 @@ export function LanguageSwitcherModal({
                     style={{ flexDirection: 'row', alignItems: 'center' }}
                   >
                     {locale.flags.slice(0, 2).map((flag, index) => (
-                      <Text
+                      <View
                         key={`${locale.code}-${flag}-${index}`}
-                        style={{
-                          fontSize: 18,
-                          marginLeft: index === 0 ? 0 : -spacing.x1,
-                        }}
+                        testID={`${testID}-${locale.code}-flag-${locale.countries[index]?.iso2 ?? 'REGION'}`}
+                        style={{ alignItems: 'center', marginLeft: index === 0 ? 0 : spacing.x1 }}
                       >
-                        {flag}
-                      </Text>
+                        <Text style={{ fontSize: 18, lineHeight: 22 }}>{flag}</Text>
+                        {locale.countries[index] ? (
+                          <Text style={[typography.caption, { color: theme.textSecondary, fontSize: 8, lineHeight: 10 }]}>
+                            {locale.countries[index].iso2}
+                          </Text>
+                        ) : null}
+                      </View>
                     ))}
                     {locale.flags.length > 2 ? (
                       <Text
