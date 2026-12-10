@@ -94,7 +94,11 @@ function WebAppShellContent({
     ? LOCALIZED_SHELL_COPY[preferences.locale]
     : undefined;
   const motionStyle = webMotionStyle(theme.motionEnabled);
-  const viewportWidth = Dimensions.get('window').width;
+  const viewportWidth =
+    typeof Dimensions !== 'undefined' &&
+    typeof Dimensions.get === 'function'
+      ? Dimensions.get('window')?.width ?? 390
+      : 390;
   const compact = viewportWidth < 720;
   const navigateToSection = (nextSection: WebNavigationItem) =>
     setSection(nextSection);
