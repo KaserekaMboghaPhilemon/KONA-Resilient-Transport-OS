@@ -1,11 +1,17 @@
 import React, { useState } from 'react';
-import { View } from 'react-native';
-import type { DisplayPreferences, LocaleMetadata, PaymentIntent } from '../client/types';
+import { Pressable, Text, View } from 'react-native';
+import type {
+  DisplayPreferences,
+  LocaleMetadata,
+  PaymentCheckoutLifecycle,
+  PaymentIntent,
+} from '../client/types';
 import { WebAppShell, type WebNavigationItem } from '../web/WebAppShell';
 import {
   PassengerHubScreen,
   type PassengerBookingDraft,
   type PassengerBroadcastState,
+  type PassengerTripState,
   type PassengerTerrainType,
 } from '../features/passenger/PassengerHubScreen';
 import { DriverHubScreen } from '../features/driver/DriverHubScreen';
@@ -89,6 +95,12 @@ export function FrontendStagePreview({
     initialPassengerBookingState,
   );
   const [bookingError, setBookingError] = useState<string>();
+  const [tripState, setTripState] = useState<PassengerTripState>('idle_booking');
+  const [paymentLifecycle, setPaymentLifecycle] =
+    useState<PaymentCheckoutLifecycle>(
+      initialOffline ? 'queued_offline' : 'awaiting_provider_confirmation',
+    );
+  const [paymentError, setPaymentError] = useState<string>();
   const [languageOpen, setLanguageOpen] = useState(false);
   const selectedLocale =
     PREVIEW_LOCALES.find((locale) => locale.code === preferences.locale) ??
@@ -108,9 +120,15 @@ export function FrontendStagePreview({
     provider: 'mpesa',
     checkout_request_id: 'stage-checkout',
     merchant_request_id: null,
-    provider_receipt_number: null,
+    provider_receipt_number:
+      paymentLifecycle === 'payment_secured' || paymentLifecycle === 'settled'
+        ? 'KONA-PREVIEW-0001'
+        : null,
     account_reference: 'KONA-STAGE',
-    status: 'pending_provider',
+    status:
+      paymentLifecycle === 'payment_secured' || paymentLifecycle === 'settled'
+        ? 'succeeded'
+        : 'pending_provider',
     result_code: null,
     result_desc: null,
     metadata: {},
@@ -164,6 +182,7 @@ export function FrontendStagePreview({
     }
     setBookingError(undefined);
     setBookingState(offline ? 'offline_queued' : 'confirmed');
+    setTripState(offline ? 'queued_offline' : 'driver_assigned');
   };
 
   return (
@@ -180,7 +199,7 @@ export function FrontendStagePreview({
           if (section === 'passenger') {
             return (
               <PassengerHubScreen
-                tripState="idle_booking"
+                tripState={tripState}
                 displayState={offline ? 'offline' : 'success'}
                 isOffline={offline}
                 offlineQueuedCount={offline ? 3 : 0}
@@ -262,14 +281,46 @@ export function FrontendStagePreview({
           }
           if (section === 'payments') {
             return (
-              <MultiRailCheckoutModal
-                visible
-                lifecycle={offline ? 'queued_offline' : 'awaiting_provider_confirmation'}
-                intent={paymentIntent}
-                onClose={() => undefined}
-                onSubmit={() => undefined}
-                testID="stage-payments"
-              />
+              <>
+                <View testID="stage-payments-preview-notice">
+                  <Text>
+                    Preview only — checkout is not connected to a payment provider.
+                  </Text>
+                  {!offline &&
+                  paymentLifecycle !== 'payment_secured' &&
+                  paymentLifecycle !== 'settled' ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Simulate provider confirmation for preview"
+                      onPress={() => {
+                        setPaymentError(undefined);
+                        setPaymentLifecycle('payment_secured');
+                      }}
+                      testID="stage-payments-preview-confirm"
+                      style={{ minHeight: 48, justifyContent: 'center' }}
+                    >
+                      <Text>Simulate provider confirmation · Preview</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+                <MultiRailCheckoutModal
+                  visible
+                  lifecycle={offline ? 'queued_offline' : paymentLifecycle}
+                  intent={paymentIntent}
+                  error={paymentError}
+                  onClose={() => undefined}
+                  onSubmit={() => {
+                    if (offline) {
+                      setPaymentError('Offline preview: payment remains queued; no provider request was sent.');
+                      setPaymentLifecycle('queued_offline');
+                      return;
+                    }
+                    setPaymentError('Preview only: no payment request was sent to a provider.');
+                    setPaymentLifecycle('failed');
+                  }}
+                  testID="stage-payments"
+                />
+              </>
             );
           }
           if (section === 'earnings') {

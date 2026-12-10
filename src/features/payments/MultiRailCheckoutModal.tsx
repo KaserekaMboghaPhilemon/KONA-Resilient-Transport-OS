@@ -117,8 +117,7 @@ export function MultiRailCheckoutModal({
             ) : null}
 
             {error &&
-            lifecycle !== 'timed_out_reconciling' &&
-            lifecycle !== 'failed' ? (
+            lifecycle !== 'timed_out_reconciling' ? (
               <Text style={[typography.caption, { color: theme.danger, marginTop: spacing.x2 }]}>
                 {error}
               </Text>

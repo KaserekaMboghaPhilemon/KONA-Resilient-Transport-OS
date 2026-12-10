@@ -343,6 +343,13 @@ describe('Frontend stage preview integration', () => {
     expect(
       view.getByTestId('stage-passenger-broadcast-description').props.children,
     ).toBe('Preview state only: no request was sent to the KONA backend.');
+    await user.press(view.getByTestId('stage-passenger-journey-live'));
+    expect(view.getByTestId('stage-passenger-hero-title').props.children).toBe(
+      'Driver assigned',
+    );
+    expect(view.getByTestId('stage-passenger-live-details')).toBeTruthy();
+    expect(view.getByTestId('stage-passenger-live-proximity')).toBeTruthy();
+    expect(view.getByTestId('stage-passenger-live-payment')).toBeTruthy();
 
   }, 30_000);
 
@@ -357,7 +364,27 @@ describe('Frontend stage preview integration', () => {
     expect(offline.getAllByText('Offline / queued').length).toBeGreaterThan(0);
     expect(offline.getByText('Offline · 3 queued')).toBeTruthy();
     expect(offline.getByText('-62 dBm · Offline')).toBeTruthy();
+    await user.press(offline.getByTestId('stage-passenger-journey-live'));
+    expect(
+      offline.getByTestId('stage-passenger-hero-title').props.children,
+    ).toBe('Journey queued');
   }, 30_000);
+
+  it('keeps preview checkout explicit and allows a simulated receipt state', async () => {
+    const user = userEvent.setup({ delay: 0 });
+    const view = await render(<FrontendStagePreview initialSection="payments" />);
+
+    expect(view.getByTestId('stage-payments-preview-notice')).toBeTruthy();
+    expect(
+      view.getByText('Preview only — checkout is not connected to a payment provider.'),
+    ).toBeTruthy();
+    await user.press(view.getByTestId('stage-payments-preview-confirm'));
+    expect(view.getByTestId('stage-payments-receipt')).toBeTruthy();
+    expect(
+      view.getByTestId('stage-payments-receipt-status').props.accessibilityLabel,
+    ).toBe('✓ Succeeded');
+    expect(view.getByText('Receipt KONA-PREVIEW-0001')).toBeTruthy();
+  });
 
   it('shows a loading preview broadcast state', async () => {
     const loading = await render(
