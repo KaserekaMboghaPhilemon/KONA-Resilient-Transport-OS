@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Dimensions, Pressable, ScrollView, Text, View } from 'react-native';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { useTheme } from '../hooks/useTheme';
 import type { DisplayPreferences } from '../client/types';
@@ -40,6 +40,14 @@ const NAV_ITEMS: Array<{ id: WebNavigationItem; label: string }> = [
   { id: 'community', label: 'Community' },
   { id: 'helpline', label: 'Helpline' },
 ];
+
+const ROLE_NAV_ITEMS = NAV_ITEMS.filter(
+  (item) => item.id === 'passenger' || item.id === 'driver' || item.id === 'admin',
+);
+
+const SUPPORT_NAV_ITEMS = NAV_ITEMS.filter(
+  (item) => item.id === 'language' || item.id === 'payments' || item.id === 'earnings' || item.id === 'community' || item.id === 'helpline',
+);
 
 const LOCALIZED_SHELL_COPY: Record<
   string,
@@ -86,6 +94,8 @@ function WebAppShellContent({
     ? LOCALIZED_SHELL_COPY[preferences.locale]
     : undefined;
   const motionStyle = webMotionStyle(theme.motionEnabled);
+  const viewportWidth = Dimensions.get('window').width;
+  const compact = viewportWidth < 720;
   const navigateToSection = (nextSection: WebNavigationItem) =>
     setSection(nextSection);
   const modeLabel =
@@ -168,55 +178,89 @@ function WebAppShellContent({
 
       <ScrollView
         contentContainerStyle={{
-          flexDirection: 'row',
+          flexDirection: compact ? 'column' : 'row',
           alignItems: 'flex-start',
-          minWidth: 320,
+          minWidth: 0,
+          width: '100%',
         }}
       >
         <View
           testID={`${testID}-nav`}
           style={{
-            width: 220,
-            minWidth: 160,
-            maxWidth: '28%',
-            borderRightWidth: 1,
+            width: compact ? '100%' : 220,
+            minWidth: compact ? 0 : 160,
+            maxWidth: compact ? undefined : '28%',
+            borderRightWidth: compact ? 0 : 1,
             borderRightColor: theme.border,
+            borderBottomWidth: compact ? 1 : 0,
+            borderBottomColor: compact ? theme.border : 'transparent',
             backgroundColor: theme.surface,
-            padding: spacing.x3,
+            padding: compact ? spacing.x2 : spacing.x3,
             ...motionStyle,
           }}
         >
-          {NAV_ITEMS.map((item) => (
-            <Pressable
-              key={item.id}
-              accessibilityRole="button"
-              accessibilityState={{ selected: section === item.id }}
-              onPress={() => setSection(item.id)}
-              testID={`${testID}-nav-${item.id}`}
-              style={{
-                minHeight: touchTargets.minimum,
-                justifyContent: 'center',
-                borderRadius: radii.md,
-                borderWidth: 1,
-                borderColor: section === item.id ? theme.primary : theme.border,
-                backgroundColor: section === item.id ? theme.surfaceRaised : theme.surface,
-                marginBottom: spacing.x2,
-                paddingHorizontal: spacing.x3,
-                ...motionStyle,
-              }}
-            >
-              <Text style={[typography.label, { color: theme.textPrimary }]}>
-                {localizedCopy?.navLabels[item.id] ?? item.label}
-              </Text>
-            </Pressable>
-          ))}
+          <Text
+            style={[typography.caption, { color: theme.textSecondary, marginBottom: spacing.x1 }]}
+          >
+            Role dashboards
+          </Text>
+          <View
+            testID={`${testID}-role-nav`}
+            style={{
+              flexDirection: 'row',
+              flexWrap: compact ? 'wrap' : 'nowrap',
+              width: '100%',
+              gap: spacing.x1,
+            }}
+          >
+            {ROLE_NAV_ITEMS.map((item) => (
+              <ShellNavButton
+                key={item.id}
+                item={item}
+                active={section === item.id}
+                label={localizedCopy?.navLabels[item.id] ?? item.label}
+                compact={compact}
+                testID={`${testID}-nav-${item.id}`}
+                onPress={() => setSection(item.id)}
+              />
+            ))}
+          </View>
+          <Text
+            style={[typography.caption, { color: theme.textSecondary, marginTop: spacing.x2, marginBottom: spacing.x1 }]}
+          >
+            Supporting tools
+          </Text>
+          <View
+            testID={`${testID}-support-nav`}
+            style={{
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              width: '100%',
+              gap: spacing.x1,
+            }}
+          >
+            {SUPPORT_NAV_ITEMS.map((item) => (
+              <ShellNavButton
+                key={item.id}
+                item={item}
+                active={section === item.id}
+                label={localizedCopy?.navLabels[item.id] ?? item.label}
+                compact
+                testID={`${testID}-nav-${item.id}`}
+                onPress={() => setSection(item.id)}
+              />
+            ))}
+          </View>
         </View>
 
         <View
+          testID={`${testID}-main`}
           style={{
             flex: 1,
-            minWidth: 240,
-            padding: spacing.x4,
+            width: compact ? '100%' : undefined,
+            minWidth: compact ? 0 : 240,
+            maxWidth: '100%',
+            padding: compact ? spacing.x2 : spacing.x4,
             backgroundColor: theme.canvas,
             ...motionStyle,
           }}
@@ -276,6 +320,62 @@ interface PreferenceButtonProps {
   active: boolean;
   onPress: () => void;
   testID: string;
+}
+
+interface ShellNavButtonProps {
+  item: { id: WebNavigationItem; label: string };
+  active: boolean;
+  label: string;
+  compact: boolean;
+  onPress: () => void;
+  testID: string;
+}
+
+function ShellNavButton({
+  item,
+  active,
+  label,
+  compact,
+  onPress,
+  testID,
+}: ShellNavButtonProps) {
+  const { theme } = useTheme();
+  const roleItem = item.id === 'passenger' || item.id === 'driver' || item.id === 'admin';
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      onPress={onPress}
+      testID={testID}
+      style={{
+        minHeight: touchTargets.minimum,
+        minWidth: compact ? 96 : touchTargets.minimum,
+        flexBasis: compact ? (roleItem ? '31%' : '47%') : undefined,
+        flexGrow: compact ? 1 : 0,
+        justifyContent: 'center',
+        borderRadius: radii.md,
+        borderWidth: active ? 2 : 1,
+        borderColor: active ? theme.primary : theme.border,
+        backgroundColor: active ? theme.surfaceRaised : theme.surface,
+        marginBottom: compact ? 0 : spacing.x2,
+        paddingHorizontal: compact ? spacing.x2 : spacing.x3,
+        ...webMotionStyle(theme.motionEnabled),
+      }}
+    >
+      <Text
+        numberOfLines={2}
+        style={[
+          typography.label,
+          {
+            color: active ? theme.brand : theme.textPrimary,
+            textAlign: compact ? 'center' : 'left',
+          },
+        ]}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
 }
 
 function PreferenceButton({

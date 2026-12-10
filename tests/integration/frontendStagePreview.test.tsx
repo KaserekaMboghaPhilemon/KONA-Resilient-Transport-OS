@@ -103,6 +103,9 @@ describe('Frontend stage preview integration', () => {
     );
 
     expect(view.getByTestId('stage-passenger')).toBeTruthy();
+    expect(view.getByTestId('frontend-shell-role-nav')).toBeTruthy();
+    expect(view.getByTestId('frontend-shell-support-nav')).toBeTruthy();
+    expect(view.getByTestId('frontend-shell-main').props.style.width).toBe('100%');
 
     const navigation: Array<[string, string]> = [
       ['driver', 'stage-driver'],
