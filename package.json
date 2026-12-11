@@ -30,6 +30,7 @@
     "expo-status-bar": "~57.0.1",
     "expo-task-manager": "~57.0.24",
     "express": "^5.2.1",
+    "h3-js": "^4.1.0",
     "ioredis": "^6.0.0",
     "jsonwebtoken": "^9.0.2",
     "knex": "^3.2.10",

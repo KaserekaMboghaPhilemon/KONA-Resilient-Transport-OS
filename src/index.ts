@@ -8,6 +8,7 @@ import healthRouter from "./routes/health";
 import helplineRouter from "./routes/helpline";
 import i18nRouter from "./routes/i18n";
 import paymentsRouter from "./routes/payments";
+import passengerRouter from "./routes/passenger";
 import smsIntakeRouter from "./routes/smsIntake";
 import syncRouter from "./routes/sync";
 import telemetryRouter from "./routes/telemetry";
@@ -126,6 +127,7 @@ export function createApp(): express.Express {
   app.use("/api/v1/helpline", helplineRouter);
   app.use("/api/v1/i18n", i18nRouter);
   app.use("/api/v1/payments", paymentsRouter);
+  app.use("/api/v1/passenger", passengerRouter);
   app.use("/api/v1/audit", auditRouter);
   app.use("/api/v1/sms", smsIntakeRouter);
   app.use("/api/v1/sync", syncRouter);

@@ -16,7 +16,7 @@ import {
   KStateView,
 } from '../../components/ui/primitives';
 import { StatusPill } from '../../components/financial/primitives';
-import type { LocaleMetadata } from '../../client/types';
+import type { LocaleMetadata, PassengerOrder } from '../../client/types';
 import { LanguageChip } from '../i18n/LanguageChip';
 
 export type PassengerTripState =
@@ -26,7 +26,8 @@ export type PassengerTripState =
   | 'pending_payment'
   | 'queued_offline'
   | 'payment_secured'
-  | 'journey_complete';
+  | 'journey_complete'
+  | 'cancelled';
 
 export type PassengerHubDisplayState =
   | 'loading'
@@ -61,9 +62,9 @@ export interface PassengerBookingDraft {
 
 export interface PassengerBookingEstimate {
   tripDistanceMeters: number;
-  pickupDistanceMeters: number;
+  pickupDistanceMeters: number | null;
   tripEtaMinutes: number;
-  pickupEtaMinutes: number;
+  pickupEtaMinutes: number | null;
   fare: {
     currency: string;
     baseMinor: number;
@@ -89,10 +90,13 @@ export interface PassengerHubProps {
   bookingState?: PassengerBroadcastState;
   bookingError?: string;
   estimate?: PassengerBookingEstimate;
+  liveOrder?: PassengerOrder;
   telemetry?: PassengerBookingTelemetry;
   previewOnly?: boolean;
   errorMessage?: string;
-  onBook?: (draft: PassengerBookingDraft) => void;
+  onBook?: (draft: PassengerBookingDraft) => void | Promise<void>;
+  onQuote?: (draft: PassengerBookingDraft) => Promise<PassengerBookingEstimate>;
+  onCancelTrip?: () => void | Promise<void>;
   onBookingDraftChange?: (draft: PassengerBookingDraft) => void;
   onPayments?: () => void;
   onLanguage?: () => void;
@@ -110,6 +114,11 @@ const TRIP_COPY: Record<
   idle_booking: {
     title: 'Where are you going?',
     subtitle: 'Choose a destination to begin.',
+    status: 'pending',
+  },
+  cancelled: {
+    title: 'Order cancelled',
+    subtitle: 'This passenger order was cancelled.',
     status: 'pending',
   },
   driver_assigned: {
@@ -222,10 +231,13 @@ export function PassengerHubScreen({
   bookingState = 'empty',
   bookingError,
   estimate,
+  liveOrder,
   telemetry,
   previewOnly = false,
   errorMessage,
   onBook,
+  onQuote,
+  onCancelTrip,
   onBookingDraftChange,
   onPayments,
   onLanguage,
@@ -237,11 +249,48 @@ export function PassengerHubScreen({
 }: PassengerHubProps) {
   const { theme } = useTheme();
   const [sosAlertVisible, setSosAlertVisible] = useState(false);
+  const [quotedEstimate, setQuotedEstimate] = useState<PassengerBookingEstimate>();
+  const [quoteBusy, setQuoteBusy] = useState(false);
+  const [quoteError, setQuoteError] = useState<string>();
+  const [actionError, setActionError] = useState<string>();
   const [journeyView, setJourneyView] = useState<'booking' | 'live'>(
     tripState === 'idle_booking' ? 'booking' : 'live',
   );
+  const displayedEstimate = quotedEstimate ?? estimate;
   const updateDraft = (patch: Partial<PassengerBookingDraft>) => {
+    setQuotedEstimate(undefined);
+    setQuoteError(undefined);
     onBookingDraftChange?.({ ...bookingDraft, ...patch });
+  };
+  const requestQuote = async () => {
+    if (!onQuote) return;
+    setQuoteBusy(true);
+    setQuoteError(undefined);
+    try {
+      setQuotedEstimate(await onQuote(bookingDraft));
+    } catch (error) {
+      setQuoteError(error instanceof Error ? error.message : 'Quote request failed.');
+    } finally {
+      setQuoteBusy(false);
+    }
+  };
+  const submitBooking = async () => {
+    if (!onBook) return;
+    setActionError(undefined);
+    try {
+      await onBook(bookingDraft);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Passenger order request failed.');
+    }
+  };
+  const cancelBooking = async () => {
+    if (!onCancelTrip) return;
+    setActionError(undefined);
+    try {
+      await onCancelTrip();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Passenger order cancellation failed.');
+    }
   };
   if (displayState === 'loading') {
     return (
@@ -295,7 +344,9 @@ export function PassengerHubScreen({
     },
     offline_queued: {
       label: 'Offline / queued',
-      description: 'Preview state only: local persistence is not connected here.',
+      description: previewOnly
+        ? 'Preview state only: local persistence is not connected here.'
+        : 'Saved in the durable outbox. The order will be submitted when the connection returns.',
       color: theme.warning,
     },
     error: {
@@ -305,7 +356,9 @@ export function PassengerHubScreen({
     },
     confirmed: {
       label: 'Broadcast confirmed',
-      description: 'Preview state only: no request was sent to the KONA backend.',
+      description: previewOnly
+        ? 'Preview state only: no request was sent to the KONA backend.'
+        : 'Order saved by KONA and awaiting payment or a separate dispatch integration.',
       color: theme.success,
     },
   };
@@ -445,10 +498,12 @@ export function PassengerHubScreen({
         >
           <View style={{ flex: 1, minWidth: 170 }}>
             <Text style={[typography.label, { color: theme.emergency }]}>
-              SOS alert · Preview only
+              {previewOnly ? 'SOS alert · Preview only' : 'SOS request ready'}
             </Text>
             <Text style={[typography.caption, { color: theme.textSecondary }]}>
-              No emergency request was sent. Open Helpline for support.
+              {previewOnly
+                ? 'No emergency request was sent. Open Helpline for support.'
+                : 'Open Helpline to send an authenticated emergency request.'}
             </Text>
           </View>
           {onHelpline ? (
@@ -500,7 +555,7 @@ export function PassengerHubScreen({
           testID={testID}
           theme={theme}
           telemetry={telemetry}
-          estimate={estimate}
+          estimate={displayedEstimate}
           routeSelected={routeSelected}
           isOffline={isOffline}
           previewOnly={previewOnly}
@@ -662,13 +717,13 @@ export function PassengerHubScreen({
           {RIDE_TIERS.map((tier) => {
             const selected = bookingDraft.vehicleTier === tier.id;
             const tierFare =
-              estimate?.fareByTierMinor?.[tier.id] ??
-              (selected ? estimate?.fare.totalMinor : undefined);
+              displayedEstimate?.fareByTierMinor?.[tier.id] ??
+              (selected ? displayedEstimate?.fare.totalMinor : undefined);
             return (
               <Pressable
                 key={tier.id}
                 accessibilityRole="button"
-                accessibilityLabel={`${tier.label}, ${tier.id}, ${tier.capacity}, ${tier.etaMinutes} minute pickup${tierFare === undefined ? '' : `, estimated ${formatMinorFare(tierFare, estimate?.fare.currency ?? 'KES')}`}`}
+                accessibilityLabel={`${tier.label}, ${tier.id}, ${tier.capacity}, ${tier.etaMinutes} minute pickup${tierFare === undefined ? '' : `, estimated ${formatMinorFare(tierFare, displayedEstimate?.fare.currency ?? 'KES')}`}`}
                 accessibilityState={{ selected }}
                 onPress={() => updateDraft({ vehicleTier: tier.id })}
                 testID={`${testID}-tier-${tier.id}`}
@@ -756,7 +811,7 @@ export function PassengerHubScreen({
                   >
                     {tierFare === undefined
                       ? 'Route estimate'
-                      : formatMinorFare(tierFare, estimate?.fare.currency ?? 'KES')}
+                      : formatMinorFare(tierFare, displayedEstimate?.fare.currency ?? 'KES')}
                   </Text>
                 </View>
               </Pressable>
@@ -791,13 +846,13 @@ export function PassengerHubScreen({
           {TERRAIN_OPTIONS.map((terrain) => {
             const selected = bookingDraft.terrainType === terrain.id;
             const terrainFare =
-              estimate?.terrainAdjustmentsMinor?.[terrain.id] ??
-              (selected ? estimate?.fare.terrainAdjustmentMinor : undefined);
+              displayedEstimate?.terrainAdjustmentsMinor?.[terrain.id] ??
+              (selected ? displayedEstimate?.fare.terrainAdjustmentMinor : undefined);
             return (
               <Pressable
                 key={terrain.id}
                 accessibilityRole="button"
-                accessibilityLabel={`${terrain.label} terrain, ${terrain.etaAdjustmentMinutes} minute impact${terrainFare === undefined ? '' : `, ${terrainFare === 0 ? 'no fare surcharge' : `additional ${formatMinorFare(terrainFare, estimate?.fare.currency ?? 'KES')}`}`}`}
+                accessibilityLabel={`${terrain.label} terrain, ${terrain.etaAdjustmentMinutes} minute impact${terrainFare === undefined ? '' : `, ${terrainFare === 0 ? 'no fare surcharge' : `additional ${formatMinorFare(terrainFare, displayedEstimate?.fare.currency ?? 'KES')}`}`}`}
                 accessibilityState={{ selected }}
                 onPress={() => updateDraft({ terrainType: terrain.id })}
                 testID={`${testID}-terrain-${terrain.id}`}
@@ -851,7 +906,7 @@ export function PassengerHubScreen({
                     ? 'Route fare'
                     : terrainFare === 0
                       ? 'No surcharge'
-                      : `+${formatMinorFare(terrainFare, estimate?.fare.currency ?? 'KES')}`}
+                      : `+${formatMinorFare(terrainFare, displayedEstimate?.fare.currency ?? 'KES')}`}
                 </Text>
               </Pressable>
             );
@@ -924,7 +979,7 @@ export function PassengerHubScreen({
             No route selected yet.
           </Text>
         ) : null}
-        {routeSelected && estimate ? (
+        {routeSelected && displayedEstimate ? (
           <View
             testID={`${testID}-estimate`}
             style={{
@@ -938,16 +993,19 @@ export function PassengerHubScreen({
             }}
           >
             <Text style={[typography.label, { color: theme.info }]}>
-              Illustrative estimate before driver acceptance
+              {quotedEstimate ? 'Live KONA quote · before driver acceptance' : 'Illustrative estimate before driver acceptance'}
             </Text>
             <Text style={[typography.body, { color: theme.textPrimary }]}>
-              {`Trip distance: ${(estimate.tripDistanceMeters / 1000).toFixed(1)} km`}
+              {`Trip distance: ${(displayedEstimate.tripDistanceMeters / 1000).toFixed(1)} km`}
             </Text>
             <Text style={[typography.body, { color: theme.textPrimary }]}>
-              {`Pickup distance: ${(estimate.pickupDistanceMeters / 1000).toFixed(1)} km · ${estimate.pickupEtaMinutes} min`}
+              {displayedEstimate.pickupDistanceMeters === null ||
+              displayedEstimate.pickupEtaMinutes === null
+                ? 'Pickup distance and ETA: available after driver acceptance'
+                : `Pickup distance: ${(displayedEstimate.pickupDistanceMeters / 1000).toFixed(1)} km · ${displayedEstimate.pickupEtaMinutes} min`}
             </Text>
             <Text style={[typography.body, { color: theme.textPrimary }]}>
-              {`Trip ETA: ${estimate.tripEtaMinutes} min`}
+              {`Trip ETA: ${displayedEstimate.tripEtaMinutes} min`}
             </Text>
             <View
               style={{
@@ -958,16 +1016,34 @@ export function PassengerHubScreen({
               }}
             >
               <Text style={[typography.caption, { color: theme.textSecondary }]}>
-                {`Base fare: ${formatMinorFare(estimate.fare.baseMinor, estimate.fare.currency)}`}
+                {`Base fare: ${formatMinorFare(displayedEstimate.fare.baseMinor, displayedEstimate.fare.currency)}`}
               </Text>
               <Text style={[typography.caption, { color: theme.textSecondary }]}>
-                {`Terrain adjustment: ${formatMinorFare(estimate.fare.terrainAdjustmentMinor, estimate.fare.currency)}`}
+                {`Terrain adjustment: ${formatMinorFare(displayedEstimate.fare.terrainAdjustmentMinor, displayedEstimate.fare.currency)}`}
               </Text>
               <Text style={[typography.label, { color: theme.textPrimary }]}>
-                {`Estimated total: ${formatMinorFare(estimate.fare.totalMinor, estimate.fare.currency)}`}
+                {`Estimated total: ${formatMinorFare(displayedEstimate.fare.totalMinor, displayedEstimate.fare.currency)}`}
               </Text>
             </View>
           </View>
+        ) : null}
+        {quoteError ? (
+          <Text
+            testID={`${testID}-quote-error`}
+            accessibilityRole="alert"
+            style={[typography.caption, { color: theme.danger, marginTop: spacing.x2 }]}
+          >
+            {quoteError}
+          </Text>
+        ) : null}
+        {actionError ? (
+          <Text
+            testID={`${testID}-action-error`}
+            accessibilityRole="alert"
+            style={[typography.caption, { color: theme.danger, marginTop: spacing.x2 }]}
+          >
+            {actionError}
+          </Text>
         ) : null}
         {bookingState === 'offline_queued' ? (
           <View style={{ marginTop: spacing.x2 }}>
@@ -975,6 +1051,17 @@ export function PassengerHubScreen({
               label={`Offline · ${offlineQueuedCount} queued`}
               tone="warning"
               style={{ borderColor: theme.warning }}
+            />
+          </View>
+        ) : null}
+        {!activeTrip && routeSelected && onQuote ? (
+          <View style={{ marginTop: spacing.x2 }}>
+            <KButton
+              label="Get live quote"
+              tone="secondary"
+              onPress={() => void requestQuote()}
+              loading={quoteBusy}
+              testID={`${testID}-quote`}
             />
           </View>
         ) : null}
@@ -986,7 +1073,7 @@ export function PassengerHubScreen({
                   ? 'Request emergency ride'
                   : 'Request ride'
               }
-              onPress={() => onBook(bookingDraft)}
+              onPress={() => void submitBooking()}
               loading={bookingState === 'loading'}
               testID={`${testID}-book`}
               style={{
@@ -1092,8 +1179,27 @@ export function PassengerHubScreen({
               }}
             >
               <Text testID={`${testID}-live-proximity`} style={[typography.body, { color: theme.textPrimary }]}>
-                {`Driver proximity: ${estimate ? `${(estimate.pickupDistanceMeters / 1000).toFixed(1)} km · ${estimate.pickupEtaMinutes} min` : 'Locating nearby driver'}`}
+                {displayedEstimate?.pickupDistanceMeters !== null &&
+                displayedEstimate?.pickupDistanceMeters !== undefined &&
+                displayedEstimate.pickupEtaMinutes !== null
+                  ? `Driver proximity: ${(displayedEstimate.pickupDistanceMeters / 1000).toFixed(1)} km · ${displayedEstimate.pickupEtaMinutes} min`
+                  : 'Driver proximity: awaiting driver acceptance'}
               </Text>
+              {liveOrder ? (
+                <>
+                  <Text
+                    testID={`${testID}-live-order`}
+                    style={[typography.caption, typography.mono, { color: theme.textSecondary }]}
+                  >
+                    {`Order ${liveOrder.order_id} · ${liveOrder.status}`}
+                  </Text>
+                  <Text style={[typography.caption, { color: theme.textSecondary }]}>
+                    {liveOrder.active_driver_id
+                      ? `Driver ID: ${liveOrder.active_driver_id}`
+                      : 'Dispatch is a separate integration; no driver assigned yet.'}
+                  </Text>
+                </>
+              ) : null}
               <Text style={[typography.caption, typography.mono, { color: theme.info }]}>
                 {`H3 ${telemetry?.h3Cell ?? 'Locating'} · BLE ${telemetry?.bleSignalDbm ?? '—'} dBm`}
               </Text>
@@ -1112,6 +1218,17 @@ export function PassengerHubScreen({
                   tone="secondary"
                   onPress={onPayments}
                   testID={`${testID}-live-payments`}
+                />
+              ) : null}
+              {onCancelTrip &&
+              (liveOrder?.status === 'pending_payment' ||
+                liveOrder?.status === 'awaiting_driver') ? (
+                <KButton
+                  label="Cancel passenger order"
+                  tone="secondary"
+                  onPress={() => void cancelBooking()}
+                  testID={`${testID}-cancel-order`}
+                  style={{ borderColor: theme.emergency }}
                 />
               ) : null}
             </View>

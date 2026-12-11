@@ -209,6 +209,78 @@ export interface PaymentCheckoutRequest {
   idempotencyKey?: string;
 }
 
+export type PassengerFleetTier =
+  | 'BODA_BODA'
+  | 'SMALL_CAR_TAXI'
+  | 'MINIBUS_BUS'
+  | 'CARGO_LORRY';
+export type PassengerTerrain = 'PAVED' | 'GRAVEL' | 'MUD_TRACK';
+export type PassengerOrderMode = 'NORMAL' | 'EMERGENCY';
+export type PassengerOrderStatus =
+  | 'pending_payment'
+  | 'escrow_locked'
+  | 'awaiting_driver'
+  | 'assigned'
+  | 'en_route_pickup'
+  | 'in_trip'
+  | 'completed'
+  | 'settled'
+  | 'cancelled'
+  | 'expired'
+  | 'reversed';
+
+export interface PassengerRoutePoint {
+  label: string;
+  latitude: number;
+  longitude: number;
+}
+
+export interface PassengerBookingRequest {
+  pickup: PassengerRoutePoint;
+  destination: PassengerRoutePoint;
+  vehicle_tier: PassengerFleetTier;
+  terrain_type: PassengerTerrain;
+  order_mode: PassengerOrderMode;
+}
+
+export interface PassengerQuote {
+  quote_id: string;
+  expires_at: string;
+  vehicle_tier: PassengerFleetTier;
+  terrain_type: PassengerTerrain;
+  order_mode: PassengerOrderMode;
+  trip_distance_meters: number;
+  estimated_trip_eta_seconds: number;
+  fare: {
+    currency: string;
+    base_minor: number;
+    terrain_adjustment_minor: number;
+    total_minor: number;
+  };
+  fare_by_tier_minor: Readonly<Record<PassengerFleetTier, number>>;
+  terrain_adjustments_minor: Readonly<Record<PassengerTerrain, number>>;
+}
+
+export interface PassengerOrder {
+  order_id: string;
+  status: PassengerOrderStatus;
+  active_driver_id: string | null;
+  pickup_label: string;
+  destination_label: string;
+  vehicle_tier: PassengerFleetTier;
+  terrain_type: PassengerTerrain;
+  order_mode: PassengerOrderMode;
+  trip_distance_meters: number;
+  estimated_trip_eta_seconds: number;
+  fare: PassengerQuote['fare'];
+  created_at: string;
+}
+
+export interface PassengerOrderRequestEnvelope {
+  action_type: 'CREATE_TRIP';
+  payload: PassengerBookingRequest;
+}
+
 export interface PaymentReceipt {
   intent: PaymentIntent;
   rail: PaymentCheckoutRail;

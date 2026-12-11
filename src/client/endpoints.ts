@@ -44,6 +44,13 @@ export const endpoints = {
     settleCashDebt: (debtId: string) =>
       `${API_V1}/payments/cash-debts/${debtId}/settle`,
   },
+  passenger: {
+    quotes: `${API_V1}/passenger/quotes`,
+    orders: `${API_V1}/passenger/orders`,
+    order: (orderId: string) => `${API_V1}/passenger/orders/${orderId}`,
+    cancelOrder: (orderId: string) =>
+      `${API_V1}/passenger/orders/${orderId}/cancel`,
+  },
   sync: {
     action: `${API_V1}/sync/action`,
     offlineBatch: `${API_V1}/sync/offline-batch`,

@@ -6,6 +6,17 @@ import {
   type IdempotencyPersistence,
 } from './idempotency';
 import type { SessionManager } from './sessionManager';
+import type {
+  AuthIdentity,
+  HelplineSession,
+  PaymentCheckoutRequest,
+  PaymentIntent,
+  PassengerBookingRequest,
+  PassengerOrder,
+  PassengerOrderRequestEnvelope,
+  PassengerQuote,
+} from './types';
+import { endpoints } from './endpoints';
 
 export interface HttpTransportResponse {
   ok: boolean;
@@ -103,6 +114,95 @@ export class ApiClient {
 
   delete<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
     return this.request<T>('DELETE', path, options);
+  }
+
+  async getSessionRole(): Promise<'guest' | 'client' | 'driver' | 'admin' | 'operator' | null> {
+    const token = await this.sessionManager?.getAccessToken();
+    if (!token) return null;
+    const session = await this.sessionManager?.getSession();
+    return session?.identity.role ?? null;
+  }
+
+  async getSessionIdentity(): Promise<AuthIdentity | null> {
+    const token = await this.sessionManager?.getAccessToken();
+    if (!token) return null;
+    const session = await this.sessionManager?.getSession();
+    return session?.identity ?? null;
+  }
+
+  async createPassengerQuote(
+    booking: PassengerBookingRequest,
+  ): Promise<{ status: 'ok'; quote: PassengerQuote }> {
+    return this.post(endpoints.passenger.quotes, booking);
+  }
+
+  async createPassengerOrder(
+    booking: PassengerBookingRequest,
+    idempotencyKey: string,
+  ): Promise<{ status: 'ok'; order: PassengerOrder }> {
+    const envelope: PassengerOrderRequestEnvelope = {
+      action_type: 'CREATE_TRIP',
+      payload: booking,
+    };
+    return this.post(endpoints.passenger.orders, envelope, { idempotencyKey });
+  }
+
+  async getPassengerOrder(
+    orderId: string,
+  ): Promise<{ status: 'ok'; order: PassengerOrder }> {
+    return this.get(endpoints.passenger.order(encodeURIComponent(orderId)));
+  }
+
+  async cancelPassengerOrder(
+    orderId: string,
+  ): Promise<{ status: 'ok'; order: PassengerOrder }> {
+    return this.post(endpoints.passenger.cancelOrder(encodeURIComponent(orderId)));
+  }
+
+  async createPaymentIntent(
+    request: PaymentCheckoutRequest,
+  ): Promise<{ status: 'ok'; intent: PaymentIntent }> {
+    if (!request.payerPhoneE164) {
+      throw new TypeError('A verified payer phone number is required for M-Pesa checkout.');
+    }
+    return this.post(
+      endpoints.payments.checkoutStk,
+      {
+        purpose: request.purpose,
+        payer_phone_e164: request.payerPhoneE164,
+        amount_minor: request.amountMinor,
+        currency: request.currency,
+        order_id: request.orderId,
+      },
+      request.idempotencyKey
+        ? { idempotencyKey: request.idempotencyKey }
+        : {},
+    );
+  }
+
+  async reconcilePaymentIntent(
+    intentId: string,
+  ): Promise<{ status: 'ok'; intent: PaymentIntent }> {
+    return this.post(
+      endpoints.payments.reconcileIntent(encodeURIComponent(intentId)),
+    );
+  }
+
+  async getPaymentIntent(
+    intentId: string,
+  ): Promise<{ status: 'ok'; intent: PaymentIntent }> {
+    return this.get(endpoints.payments.intent(encodeURIComponent(intentId)));
+  }
+
+  async initiatePassengerSos(input: {
+    orderId?: string;
+    locale?: string;
+  } = {}): Promise<{ status: 'ok'; session: HelplineSession }> {
+    return this.post(endpoints.helpline.sessions, {
+      ...(input.orderId ? { order_id: input.orderId } : {}),
+      ...(input.locale ? { locale: input.locale } : {}),
+      urgency: 'sos',
+    });
   }
 
   private async request<T>(
