@@ -10,6 +10,7 @@ import i18nRouter from "./routes/i18n";
 import paymentsRouter from "./routes/payments";
 import passengerRouter from "./routes/passenger";
 import smsIntakeRouter from "./routes/smsIntake";
+import speechRouter from "./routes/speech";
 import syncRouter from "./routes/sync";
 import telemetryRouter from "./routes/telemetry";
 import { authenticateBearer } from "./middleware/authenticateBearer";
@@ -86,6 +87,15 @@ export function createApp(): express.Express {
       process.env.NODE_ENV !== 'production' &&
       process.env.KONA_ALLOW_IN_MEMORY_RATE_LIMIT === 'true',
   }));
+  app.use("/api/v1/speech", rateLimit({
+    limit: 30,
+    windowSeconds: 60,
+    namespace: 'speech',
+    redisUrl: process.env.REDIS_URL,
+    allowMemoryFallback:
+      process.env.NODE_ENV !== 'production' &&
+      process.env.KONA_ALLOW_IN_MEMORY_RATE_LIMIT === 'true',
+  }));
   app.use("/api/v1/community", rateLimit({
     limit: 60,
     windowSeconds: 60,
@@ -123,6 +133,7 @@ export function createApp(): express.Express {
       process.env.KONA_ALLOW_IN_MEMORY_RATE_LIMIT === 'true',
   }));
   app.use("/api/v1/accounts", accountsRouter);
+  app.use("/api/v1/speech", speechRouter);
   app.use("/api/v1/community", communityRouter);
   app.use("/api/v1/helpline", helplineRouter);
   app.use("/api/v1/i18n", i18nRouter);
