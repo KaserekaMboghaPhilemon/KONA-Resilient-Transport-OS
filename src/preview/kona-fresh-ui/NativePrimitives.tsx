@@ -217,6 +217,14 @@ export function View({ style, ...props }: StyledViewProps) {
 export function ScrollView({ style, ...props }: StyledScrollViewProps) {
   const parents = useContext(inheritedTextStyles);
   const contentStyle = toNativeStyle(style, 'view');
+  const webScrollStyle = { ...contentStyle };
+  const webContentStyle: RawStyle = {};
+  for (const key of ['alignItems', 'justifyContent'] as const) {
+    if (key in webScrollStyle) {
+      webContentStyle[key] = webScrollStyle[key];
+      delete webScrollStyle[key];
+    }
+  }
   return (
     <inheritedTextStyles.Provider
       value={[...parents, inheritedStyle(style)]}
@@ -224,9 +232,11 @@ export function ScrollView({ style, ...props }: StyledScrollViewProps) {
       <RNScrollView
         keyboardShouldPersistTaps="handled"
         {...props}
-        style={Platform.OS === 'web' ? contentStyle : { flex: 1 }}
+        style={Platform.OS === 'web' ? webScrollStyle : { flex: 1 }}
         contentContainerStyle={
-          Platform.OS === 'web' ? undefined : contentStyle
+          Platform.OS === 'web'
+            ? [props.contentContainerStyle, webContentStyle]
+            : [props.contentContainerStyle, contentStyle]
         }
       />
     </inheritedTextStyles.Provider>
