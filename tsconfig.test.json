@@ -3,7 +3,10 @@
   "compilerOptions": {
     "module": "CommonJS",
     "moduleResolution": "Node",
-    "ignoreDeprecations": "5.0",
+    "paths": {
+      "react-native": ["./node_modules/react-native/types_generated/index.d.ts"]
+    },
+    "ignoreDeprecations": "6.0",
     "noEmit": true,
     "rootDir": "."
   },

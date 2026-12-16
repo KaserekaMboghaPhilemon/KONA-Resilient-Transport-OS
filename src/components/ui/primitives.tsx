@@ -4,6 +4,7 @@ import {
   Pressable,
   Text,
   View,
+  type LayoutChangeEvent,
   type StyleProp,
   type TextStyle,
   type ViewStyle,
@@ -94,13 +95,15 @@ export interface KCardProps {
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
   testID?: string;
+  onLayout?: (event: LayoutChangeEvent) => void;
 }
 
-export function KCard({ children, style, testID }: KCardProps) {
+export function KCard({ children, style, testID, onLayout }: KCardProps) {
   const { theme } = useTheme();
   return (
     <View
       testID={testID}
+      onLayout={onLayout}
       style={[
         {
           backgroundColor: theme.surface,

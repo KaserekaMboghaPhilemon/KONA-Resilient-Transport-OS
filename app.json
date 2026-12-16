@@ -21,6 +21,11 @@
       "name": "KONA",
       "shortName": "KONA",
       "description": "KONA resilient transport preview"
-    }
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-sqlite",
+      "expo-status-bar"
+    ]
   }
 }

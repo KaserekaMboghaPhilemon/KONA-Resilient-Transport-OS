@@ -76,6 +76,7 @@ import { LanguageChip } from '../../src/features/i18n/LanguageChip';
 import { LanguageSwitcherModal } from '../../src/features/i18n/LanguageSwitcherModal';
 import type { LocaleMetadata, LanguageMetadata } from '../../src/client/types';
 import { touchTargets } from '../../src/theme/spacing';
+import { getPassengerAudioCopy } from '../../src/features/i18n/passengerAudioCopy';
 
 afterEach(() => {
   cleanup();
@@ -146,6 +147,17 @@ function response(body: unknown, status = 200) {
 }
 
 describe('FE-2 i18n switcher', () => {
+  it('provides localized Audio Assist labels with a safe English fallback', () => {
+    expect(getPassengerAudioCopy('en').readSummary).toBe('Read Trip Summary');
+    expect(getPassengerAudioCopy('sw-KE').readSummary).toBe(
+      'Soma Muhtasari wa Safari',
+    );
+    expect(getPassengerAudioCopy('lg').speakPickupDestination).toBe(
+      'Yogera We Bakutwala / Ew’Ogenda',
+    );
+    expect(getPassengerAudioCopy('din').title).toBe('Audio / Voice Assist');
+  });
+
   it('renders Swahili endonym, multiple country flags, and Arabic RTL indicator', async () => {
     const view = await render(
       <ThemeProvider preferences={{ theme: 'light' }}>

@@ -6,6 +6,7 @@ const config = getDefaultConfig(__dirname);
 config.resolver.blockList = [
   ...(config.resolver.blockList ?? []),
   /[/\\]node_modules[/\\]h3-js[/\\]/,
+  /[/\\]design-reference[/\\]/,
 ];
 
 module.exports = config;

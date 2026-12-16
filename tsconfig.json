@@ -27,7 +27,8 @@
   ],
   "exclude": [
     "node_modules",
-    "dist"
+    "dist",
+    "design-reference"
   ],
   "extends": "expo/tsconfig.base"
 }

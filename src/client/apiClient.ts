@@ -8,6 +8,7 @@ import {
 import type { SessionManager } from './sessionManager';
 import type {
   AuthIdentity,
+  GuestSession,
   HelplineSession,
   PaymentCheckoutRequest,
   PaymentIntent,
@@ -15,6 +16,9 @@ import type {
   PassengerOrder,
   PassengerOrderRequestEnvelope,
   PassengerQuote,
+  PickupEtaResponse,
+  SpeechTranscriptionResponse,
+  TranslationResult,
 } from './types';
 import { endpoints } from './endpoints';
 
@@ -130,6 +134,34 @@ export class ApiClient {
     return session?.identity ?? null;
   }
 
+  async createGuestSession(input: {
+    preferredLocale: string;
+    phoneE164?: string | null;
+  }): Promise<GuestSession> {
+    if (!this.sessionManager) {
+      throw new Error(
+        'Guest session creation requires a secure SessionManager adapter.',
+      );
+    }
+    const deviceId = await this.sessionManager.getOrCreateDeviceId();
+    const response = await this.post<{
+      status: 'ok';
+      guest_session: GuestSession;
+      access_token: string;
+    }>(endpoints.accounts.guestSessions, {
+      device_id: deviceId,
+      preferred_locale: input.preferredLocale,
+      ...(input.phoneE164 !== undefined
+        ? { phone_e164: input.phoneE164 }
+        : {}),
+    });
+    await this.sessionManager.persistGuestSession(
+      response.access_token,
+      response.guest_session,
+    );
+    return response.guest_session;
+  }
+
   async createPassengerQuote(
     booking: PassengerBookingRequest,
   ): Promise<{ status: 'ok'; quote: PassengerQuote }> {
@@ -138,13 +170,33 @@ export class ApiClient {
 
   async createPassengerOrder(
     booking: PassengerBookingRequest,
-    idempotencyKey: string,
+    idempotencyKey?: string,
   ): Promise<{ status: 'ok'; order: PassengerOrder }> {
     const envelope: PassengerOrderRequestEnvelope = {
       action_type: 'CREATE_TRIP',
       payload: booking,
     };
-    return this.post(endpoints.passenger.orders, envelope, { idempotencyKey });
+    return this.post(
+      endpoints.passenger.orders,
+      envelope,
+      idempotencyKey ? { idempotencyKey } : {},
+    );
+  }
+
+  async translateText(input: {
+    text: string;
+    targetLocale: string;
+    sourceLocale?: string;
+  }): Promise<{ status: 'ok'; results: TranslationResult[] }> {
+    return this.post(endpoints.i18n.translate, {
+      text: input.text,
+      target_locale: input.targetLocale,
+      ...(input.sourceLocale ? { source_locale: input.sourceLocale } : {}),
+    });
+  }
+
+  async getPickupEta(tripId: string): Promise<PickupEtaResponse> {
+    return this.get(endpoints.telemetry.pickupEta(encodeURIComponent(tripId)));
   }
 
   async getPassengerOrder(
@@ -194,6 +246,29 @@ export class ApiClient {
     return this.get(endpoints.payments.intent(encodeURIComponent(intentId)));
   }
 
+  async transcribeSpeech(input: {
+    language: string;
+    dialect?: string;
+    audio: {
+      attachmentRef: string;
+      mimeType: string;
+      durationSeconds: number;
+    };
+  }): Promise<SpeechTranscriptionResponse> {
+    return this.post(
+      endpoints.speech.transcribe,
+      {
+        language: input.language,
+        ...(input.dialect ? { dialect: input.dialect } : {}),
+        audio: {
+          attachment_ref: input.audio.attachmentRef,
+          mime_type: input.audio.mimeType,
+          duration_seconds: input.audio.durationSeconds,
+        },
+      },
+    );
+  }
+
   async initiatePassengerSos(input: {
     orderId?: string;
     locale?: string;
@@ -215,12 +290,12 @@ export class ApiClient {
     if (externalSignal) {
       externalSignal.addEventListener(
         'abort',
-        () => controller.abort(externalSignal.reason),
+        () => controller.abort(),
         { once: true },
       );
     }
     const timeout = setTimeout(
-      () => controller.abort(new Error('Request timed out')),
+      () => controller.abort(),
       options.timeoutMs ?? this.timeoutMs,
     );
     try {

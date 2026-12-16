@@ -10,7 +10,7 @@ describe('Passenger API client methods', () => {
     const calls: Array<{
       url: string;
       method: string | undefined;
-      headers: HeadersInit | undefined;
+      headers: RequestInit['headers'];
       body: string | undefined;
     }> = [];
     const sessionManager = new SessionManager(new MemorySecureStorageAdapter());

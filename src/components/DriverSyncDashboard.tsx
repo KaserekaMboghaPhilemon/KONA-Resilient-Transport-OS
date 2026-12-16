@@ -1072,7 +1072,7 @@ export default function DriverSyncDashboard({
         keyExtractor={keyExtractor}
         renderItem={renderItem}
         ItemSeparatorComponent={ItemSeparator}
-        ListEmptyComponent={isLoadingQueue ? null : EmptyQueue}
+        ListEmptyComponent={isLoadingQueue ? undefined : EmptyQueue}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={

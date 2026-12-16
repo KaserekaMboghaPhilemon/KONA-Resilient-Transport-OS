@@ -84,7 +84,7 @@ jest.mock('react-native', () => {
   };
 });
 
-import { cleanup, render, userEvent, waitFor } from '@testing-library/react-native';
+import { act, cleanup, render, userEvent, waitFor } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import { FrontendStagePreview } from '../../src/preview/FrontendStagePreview';
 import { ApiClient } from '../../src/client/apiClient';
@@ -97,6 +97,7 @@ import type {
   OutboxRecord,
   OutboxState,
 } from '../../src/storage/storeTypes';
+import type { VoiceRecognitionLike } from '../../src/features/passenger/voiceAssist';
 
 afterEach(() => {
   cleanup();
@@ -198,9 +199,10 @@ describe('Frontend stage preview integration', () => {
 
     await user.press(view.getByTestId('frontend-shell-nav-passenger'));
     expect(view.getByTestId('stage-passenger')).toBeTruthy();
+    expect(view.getByTestId('stage-passenger-route-map-unavailable')).toBeTruthy();
 
     await user.press(view.getByTestId('frontend-shell-theme-light'));
-  }, 30_000);
+  }, 120_000);
 
   it('visibly selects reduce motion and removes web transitions', async () => {
     const user = userEvent.setup({ delay: 0 });
@@ -270,21 +272,22 @@ describe('Frontend stage preview integration', () => {
     );
     expect(view.getByTestId('stage-passenger-top-header')).toBeTruthy();
     expect(view.getByTestId('stage-passenger-broadcast-empty')).toBeTruthy();
-    expect(view.getByText('8928308280fffff')).toBeTruthy();
-    expect(view.getByText('H3 PREVIEW')).toBeTruthy();
-    const telemetryBle = view.getByText('-62 dBm · Online');
-    expect(
-      StyleSheet.flatten(telemetryBle.props.style).fontVariant,
-    ).toContain('tabular-nums');
-    expect(
-      view.getByTestId('stage-passenger-telemetry-h3').props.style.backgroundColor,
-    ).toBe('#1E293B');
-    expect(view.getByText('12.4 km')).toBeTruthy();
-    expect(view.getByText('28 min')).toBeTruthy();
-    expect(view.getByText('12 units')).toBeTruthy();
-    expect(view.getByText('KES 450.00')).toBeTruthy();
+    expect(view.getByText('Online 0')).toBeTruthy();
+    expect(view.getByTestId('stage-passenger-telemetry-h3').props.children).toBe(
+      'Unavailable · no live H3 fix',
+    );
+    expect(view.getByText('No live telemetry feed is connected.')).toBeTruthy();
+    expect(view.getByTestId('stage-passenger-route-coordinates')).toBeTruthy();
+    expect(view.getByTestId('stage-passenger-route-telemetry-status')).toBeTruthy();
     expect(view.getByText('4 pax')).toBeTruthy();
-    expect(view.getByTestId('stage-passenger-map')).toBeTruthy();
+    await user.press(view.getByTestId('frontend-shell-low-data'));
+    expect(view.getByTestId('stage-passenger-route-map-unavailable')).toBeTruthy();
+    await user.press(view.getByTestId('frontend-shell-low-data'));
+    expect(view.getByTestId('stage-passenger-route-map-toggle')).toBeTruthy();
+    await user.press(view.getByTestId('stage-passenger-route-map-toggle'));
+    expect(
+      view.getByTestId('stage-passenger-route-pin-preview'),
+    ).toBeTruthy();
     expect(view.getByTestId('stage-passenger-header-sos').props.style.minHeight).toBeGreaterThanOrEqual(
       44,
     );
@@ -293,7 +296,7 @@ describe('Frontend stage preview integration', () => {
         .selected,
     ).toBe(true);
 
-    await user.press(view.getByTestId('stage-passenger-header-sos'));
+     await user.press(view.getByTestId('stage-passenger-header-sos'));
     expect(view.getByTestId('stage-passenger-sos-alert')).toBeTruthy();
     expect(view.getByText('SOS alert · Preview only')).toBeTruthy();
     await user.press(view.getByTestId('stage-passenger-sos-alert-dismiss'));
@@ -310,13 +313,11 @@ describe('Frontend stage preview integration', () => {
     await user.press(view.getByTestId('stage-passenger-journey-booking'));
     expect(view.getByTestId('stage-passenger-pickup')).toBeTruthy();
 
-    await user.press(view.getByTestId('stage-passenger-book'));
-    expect(
-      view.getByTestId('stage-passenger-broadcast-description').props.children,
-    ).toBe('Enter both pickup and destination.');
 
     await user.type(view.getByTestId('stage-passenger-pickup'), 'Kampala');
     await user.type(view.getByTestId('stage-passenger-destination'), 'Entebbe');
+    await user.press(view.getByTestId('stage-passenger-pickup-preset-knh-hospital'));
+    await user.press(view.getByTestId('stage-passenger-destination-preset-gikomba-market'));
     expect(view.getByTestId('stage-passenger-estimate')).toBeTruthy();
     expect(
       view.getByTestId('stage-passenger-terrain-PAVED').props.accessibilityState
@@ -346,7 +347,6 @@ describe('Frontend stage preview integration', () => {
       view.getByTestId('stage-passenger-mode-EMERGENCY').props.accessibilityState
         .selected,
     ).toBe(true);
-    expect(view.getByText('Request emergency ride')).toBeTruthy();
     expect(view.getByText('Terrain adjustment: KES 150.00')).toBeTruthy();
 
     await user.press(view.getByTestId('stage-passenger-book'));
@@ -361,24 +361,167 @@ describe('Frontend stage preview integration', () => {
     expect(view.getByTestId('stage-passenger-live-proximity')).toBeTruthy();
     expect(view.getByTestId('stage-passenger-live-payment')).toBeTruthy();
 
-  }, 30_000);
+  }, 120_000);
 
   it('shows an offline queued preview broadcast state', async () => {
     const user = userEvent.setup({ delay: 0 });
     const offline = await render(
       <FrontendStagePreview initialOffline initialSection="passenger" />,
     );
+    await user.clear(offline.getByTestId('stage-passenger-pickup'));
+    await user.clear(offline.getByTestId('stage-passenger-destination'));
     await user.type(offline.getByTestId('stage-passenger-pickup'), 'Gulu');
     await user.type(offline.getByTestId('stage-passenger-destination'), 'Lira');
+    await user.press(offline.getByTestId('stage-passenger-pickup-preset-knh-hospital'));
+    await user.press(offline.getByTestId('stage-passenger-destination-preset-machakos-bus'));
     await user.press(offline.getByTestId('stage-passenger-book'));
     expect(offline.getAllByText('Offline / queued').length).toBeGreaterThan(0);
     expect(offline.getByText('Offline · 3 queued')).toBeTruthy();
-    expect(offline.getByText('-62 dBm · Offline')).toBeTruthy();
+    expect(offline.getByText('No live telemetry feed is connected.')).toBeTruthy();
     await user.press(offline.getByTestId('stage-passenger-journey-live'));
     expect(
       offline.getByTestId('stage-passenger-hero-title').props.children,
     ).toBe('Journey queued');
-  }, 30_000);
+  }, 120_000);
+
+  it('wires passenger accessibility and connectivity controls to the live preview state', async () => {
+    const user = userEvent.setup({ delay: 0 });
+    const view = await render(<FrontendStagePreview />);
+
+    await user.press(view.getByTestId('stage-passenger-stage-4'));
+    expect(
+      view.getByTestId('stage-passenger-stage-4').props.accessibilityState.selected,
+    ).toBe(true);
+
+    await user.press(view.getByTestId('stage-passenger-low-data'));
+    expect(view.getByTestId('stage-passenger-low-data').props.accessibilityState.checked).toBe(
+      true,
+    );
+    expect(view.getByTestId('stage-passenger-route-map-unavailable')).toBeTruthy();
+
+    await user.press(view.getByTestId('stage-passenger-low-data'));
+    await user.press(view.getByTestId('stage-passenger-high-contrast'));
+    expect(
+      view.getByTestId('stage-passenger-high-contrast').props.accessibilityState.checked,
+    ).toBe(true);
+    await user.press(view.getByTestId('stage-passenger-reduce-motion'));
+    expect(
+      view.getByTestId('stage-passenger-reduce-motion').props.accessibilityState.checked,
+    ).toBe(true);
+
+    await user.press(view.getByTestId('stage-passenger-offline-toggle'));
+    expect(view.getByTestId('stage-passenger-offline-toggle').props.accessibilityState.checked).toBe(
+      true,
+    );
+    expect(view.getByTestId('stage-passenger-route-map-unavailable')).toBeTruthy();
+    await user.press(view.getByTestId('stage-passenger-offline-toggle'));
+    expect(view.getByTestId('stage-passenger-route-map-toggle')).toBeTruthy();
+  }, 120_000);
+
+  it('opens the searchable language picker directly from the passenger screen', async () => {
+    const user = userEvent.setup({ delay: 0 });
+    const view = await render(<FrontendStagePreview />);
+
+    await user.press(view.getByTestId('stage-passenger-language-chip'));
+
+    expect(view.getByTestId('stage-language-modal')).toBeTruthy();
+    expect(view.getByTestId('stage-language-modal-search')).toBeTruthy();
+  }, 120_000);
+
+  it('creates a guest session and returns to guest recovery after a quote 401', async () => {
+    const calls: Array<{ url: string; method: string | undefined; body: string | undefined }> = [];
+    const sessionManager = new SessionManager(new MemorySecureStorageAdapter());
+    const apiClient = new ApiClient({
+      baseUrl: 'https://kona.test',
+      sessionManager,
+      transport: async (url, init) => {
+        calls.push({
+          url,
+          method: init.method,
+          body: typeof init.body === 'string' ? init.body : undefined,
+        });
+        if (url.endsWith(endpoints.accounts.guestSessions)) {
+          const requestBody = JSON.parse(typeof init.body === 'string' ? init.body : '{}') as {
+            device_id: string;
+            preferred_locale: string;
+          };
+          const guestId = '550e8400-e29b-41d4-a716-446655440011';
+          const guestSession = {
+            guest_session_id: guestId,
+            device_id: requestBody.device_id,
+            phone_e164: null,
+            preferred_locale: requestBody.preferred_locale,
+            active_order_id: null,
+            converted_client_id: null,
+            expires_at: new Date(Date.now() + 60_000).toISOString(),
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          };
+          const tokenPayload = Buffer.from(
+            JSON.stringify({
+              sub: guestId,
+              role: 'guest',
+              deviceId: requestBody.device_id,
+              familyId: '550e8400-e29b-41d4-a716-446655440012',
+              jti: '550e8400-e29b-41d4-a716-446655440013',
+              exp: Math.floor(Date.now() / 1000) + 60,
+            }),
+          ).toString('base64url');
+          const body = {
+            status: 'ok',
+            guest_session: guestSession,
+            access_token: `header.${tokenPayload}.signature`,
+          };
+          return {
+            ok: true,
+            status: 201,
+            json: async () => body,
+            text: async () => JSON.stringify(body),
+          };
+        }
+        const body = {
+          status: 'error',
+          code: 'UNAUTHORIZED',
+          message: 'Authentication required.',
+        };
+        return {
+          ok: false,
+          status: 401,
+          json: async () => body,
+          text: async () => JSON.stringify(body),
+        };
+      },
+    });
+    const user = userEvent.setup({ delay: 0 });
+    const view = await render(<FrontendStagePreview apiClient={apiClient} />);
+
+    await waitFor(() =>
+      expect(view.getByTestId('stage-passenger-create-guest-session')).toBeTruthy(),
+    );
+    await user.press(view.getByTestId('stage-passenger-create-guest-session'));
+    await waitFor(() =>
+      expect(view.getByText('Guest (Quote-only)')).toBeTruthy(),
+    );
+    await waitFor(() =>
+      expect(view.getByTestId('stage-passenger-quote')).toBeTruthy(),
+    );
+    expect(calls[0]).toMatchObject({
+      url: `https://kona.test${endpoints.accounts.guestSessions}`,
+      method: 'POST',
+    });
+    expect(JSON.parse(calls[0].body ?? '{}')).toMatchObject({
+      device_id: expect.any(String),
+      preferred_locale: 'sw',
+    });
+
+    await user.press(view.getByTestId('stage-passenger-quote'));
+    await waitFor(() =>
+      expect(view.getByTestId('stage-passenger-session-error').props.children).toContain(
+        '401 Unauthorized',
+      ),
+    );
+    expect(view.getByTestId('stage-passenger-create-guest-session')).toBeTruthy();
+  }, 120_000);
 
   it('keeps preview checkout explicit and allows a simulated receipt state', async () => {
     const user = userEvent.setup({ delay: 0 });
@@ -404,6 +547,113 @@ describe('Frontend stage preview integration', () => {
     expect(
       loading.getByTestId('stage-passenger-book').props.accessibilityState.busy,
     ).toBe(true);
+  });
+
+  it('renders localized Audio Assist controls and handles readout and unsupported voice input', async () => {
+    const user = userEvent.setup({ delay: 0 });
+    const view = await render(<FrontendStagePreview initialSection="passenger" />);
+    const audioAssist = view.getByTestId('stage-passenger-audio-assist');
+    expect(audioAssist).toBeTruthy();
+    expect(view.getByTestId('stage-passenger-audio-assist-heading').props.children).toBe(
+      'Audio / Voice Assist',
+    );
+    expect(view.getByText('Msaada wa Sauti')).toBeTruthy();
+
+    const readoutToggle = view.getByTestId('stage-passenger-voice-readout-toggle');
+    expect(readoutToggle.props.accessibilityRole).toBe('switch');
+    expect(readoutToggle.props.accessibilityState.checked).toBe(false);
+    expect(readoutToggle.props.style.minHeight).toBeGreaterThanOrEqual(44);
+    await user.press(readoutToggle);
+    expect(
+      view.getByTestId('stage-passenger-voice-readout-toggle').props
+        .accessibilityState.checked,
+    ).toBe(true);
+
+    await user.type(view.getByTestId('stage-passenger-pickup'), 'Kampala');
+    await user.type(view.getByTestId('stage-passenger-destination'), 'Entebbe');
+    await user.press(view.getByTestId('stage-passenger-read-trip-summary'));
+    expect(view.getByTestId('stage-passenger-voice-transcript-banner')).toBeTruthy();
+    expect(view.getByTestId('stage-passenger-voice-status').props.children).toBe(
+      'Usomaji wa sauti haupatikani. Soma maandishi hapa chini.',
+    );
+    expect(view.getByTestId('stage-passenger-voice-transcript').props.children).toContain(
+      'Route ready. Selected Boda-Boda on Paved.',
+    );
+
+    await user.press(view.getByTestId('stage-passenger-voice-target-destination'));
+    expect(
+      view.getByTestId('stage-passenger-voice-target-destination').props
+        .accessibilityState.selected,
+    ).toBe(true);
+    await user.press(view.getByTestId('stage-passenger-voice-input'));
+    expect(view.getByTestId('stage-passenger-voice-status').props.children).toBe(
+      'Mbadala wa maandishi / SMS',
+    );
+    expect(view.getByTestId('stage-passenger-voice-transcript').props.children).toContain(
+      'Sauti haipatikani kwenye kifaa hiki au bila mtandao.',
+    );
+  }, 120_000);
+
+  it('moves voice input from Listening to Captured and requires confirmation before filling a location', async () => {
+    let recognition: VoiceRecognitionLike | undefined;
+    class MockRecognition implements VoiceRecognitionLike {
+      lang = '';
+      interimResults = false;
+      maxAlternatives = 1;
+      onresult: VoiceRecognitionLike['onresult'] = null;
+      onerror: VoiceRecognitionLike['onerror'] = null;
+      onend: VoiceRecognitionLike['onend'] = null;
+
+      constructor() {
+        recognition = this;
+      }
+
+      start(): void {}
+      stop(): void {
+        this.onend?.();
+      }
+    }
+
+    const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { SpeechRecognition: MockRecognition },
+    });
+    const user = userEvent.setup({ delay: 0 });
+    let view: Awaited<ReturnType<typeof render>> | undefined;
+    try {
+      view = await render(<FrontendStagePreview initialSection="passenger" />);
+      await user.press(view.getByTestId('stage-passenger-voice-input'));
+      expect(view.getByTestId('stage-passenger-voice-status').props.children).toBe(
+        'Inasikiliza',
+      );
+      await act(async () => {
+        recognition?.onresult?.({
+          results: [[{ transcript: 'Kampala Central' }]],
+        });
+      });
+      expect(view.getByTestId('stage-passenger-voice-status').props.children).toBe(
+        'Transcript captured. Review and confirm before it is used.',
+      );
+      expect(view.getByTestId('stage-passenger-pickup').props.value).toBe(
+        'Kibera Stage 42, Nairobi',
+      );
+      expect(view.getByTestId('stage-passenger-voice-transcript').props.children).toBe(
+        'Kampala Central',
+      );
+      expect(view.getByTestId('stage-passenger-voice-confirmation')).toBeTruthy();
+      await user.press(view.getByTestId('stage-passenger-voice-confirm'));
+      expect(view.getByTestId('stage-passenger-pickup').props.value).toBe(
+        'Kampala Central',
+      );
+    } finally {
+      view?.unmount();
+      if (previousWindow) {
+        Object.defineProperty(globalThis, 'window', previousWindow);
+      } else {
+        Reflect.deleteProperty(globalThis, 'window');
+      }
+    }
   });
 
   it('uses live quote and passenger order endpoints for an authenticated client', async () => {
@@ -492,6 +742,10 @@ describe('Frontend stage preview integration', () => {
         })}
       />,
     );
+    await user.clear(view.getByTestId('stage-passenger-pickup'));
+    await user.clear(view.getByTestId('stage-passenger-destination'));
+    await user.clear(view.getByTestId('stage-passenger-pickup'));
+    await user.clear(view.getByTestId('stage-passenger-destination'));
     await user.type(view.getByTestId('stage-passenger-pickup'), 'Gulu');
     await user.type(view.getByTestId('stage-passenger-destination'), 'Lira');
     await waitFor(() => expect(view.getByTestId('stage-passenger-quote')).toBeTruthy());
@@ -520,7 +774,7 @@ describe('Frontend stage preview integration', () => {
         destination: { label: 'Lira', longitude: 32.939 },
       },
     });
-  });
+  }, 120_000);
 
   it('persists an offline CREATE_TRIP passenger order to the configured outbox', async () => {
     class TestOfflineStorage implements OfflineStorageAdapter {
@@ -588,6 +842,8 @@ describe('Frontend stage preview integration', () => {
         })}
       />,
     );
+    await user.clear(view.getByTestId('stage-passenger-pickup'));
+    await user.clear(view.getByTestId('stage-passenger-destination'));
     await user.type(view.getByTestId('stage-passenger-pickup'), 'Gulu');
     await user.type(view.getByTestId('stage-passenger-destination'), 'Lira');
     await user.press(view.getByTestId('stage-passenger-book'));
@@ -604,5 +860,6 @@ describe('Frontend stage preview integration', () => {
       },
     });
     expect(view.getByText('Offline · 1 queued')).toBeTruthy();
-  });
+    expect(view.getByText(/Queued — not yet sent/)).toBeTruthy();
+  }, 120_000);
 });

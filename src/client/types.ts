@@ -79,6 +79,16 @@ export interface UiBundle {
   strings: Record<string, string>;
 }
 
+export interface SpeechTranscriptionResponse {
+  status: 'ok';
+  transcript: string;
+  language: string;
+  confidence: number | null;
+  provider: string;
+  cached: boolean;
+  fallback_used: boolean;
+}
+
 export interface TranslationResult {
   id?: string;
   source_text: string;
@@ -88,6 +98,23 @@ export interface TranslationResult {
   provider: string;
   cached: boolean;
   fallback_used: boolean;
+}
+
+export interface PickupEtaResponse {
+  status: 'ok' | 'stale' | 'unavailable';
+  pickup_eta: {
+    vehicle_tier: PassengerFleetTier | null;
+    terrain_type: PassengerTerrain | null;
+    terrain_factor: number | null;
+    pickup_distance_meters: number | null;
+    pickup_eta_seconds: number | null;
+    is_stale: boolean;
+    ble_homing_active: boolean;
+  };
+  sms_summary: string;
+  base45_summary: string;
+  ussd_summary: string;
+  message?: string;
 }
 
 export type PaymentRail =

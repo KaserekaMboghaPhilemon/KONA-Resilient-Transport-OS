@@ -1,4 +1,5 @@
-import type { IssuedSession, KonaRole } from './types';
+import type { GuestSession, IssuedSession, KonaRole } from './types';
+import { generateIdempotencyKey } from './idempotency';
 
 export interface SecureStorageAdapter {
   getItem(key: string): Promise<string | null>;
@@ -49,6 +50,7 @@ export interface SessionStoreRecord {
 
 export class SessionManager {
   private static readonly SESSION_KEY = 'kona.session.v1';
+  private static readonly DEVICE_KEY = 'kona.device.v1';
   private session: SessionStoreRecord | null = null;
   private onUnauthorized?: () => void | Promise<void>;
 
@@ -79,6 +81,34 @@ export class SessionManager {
       JSON.stringify(session),
     );
     this.session = session;
+  }
+
+  async getOrCreateDeviceId(): Promise<string> {
+    const storedDeviceId = await this.secureStorage.getItem(
+      SessionManager.DEVICE_KEY,
+    );
+    if (storedDeviceId) return storedDeviceId;
+    const deviceId = generateIdempotencyKey();
+    await this.secureStorage.setItem(SessionManager.DEVICE_KEY, deviceId);
+    return deviceId;
+  }
+
+  async persistGuestSession(
+    accessToken: string,
+    guestSession: GuestSession,
+  ): Promise<void> {
+    const identity = readGuestIdentity(accessToken);
+    if (
+      identity.identity.userId !== guestSession.guest_session_id ||
+      identity.identity.deviceId !== guestSession.device_id
+    ) {
+      throw new TypeError('Guest session identity does not match its access token.');
+    }
+    await this.persist({
+      accessToken,
+      accessExpiresAt: identity.accessExpiresAt,
+      identity: identity.identity,
+    });
   }
 
   async clear(): Promise<void> {
@@ -125,6 +155,53 @@ export class SessionManager {
   isGuestSession(session: SessionStoreRecord | null): boolean {
     return session?.identity.role === 'guest';
   }
+}
+
+function readGuestIdentity(accessToken: string): {
+  accessExpiresAt: number;
+  identity: IssuedSession['identity'];
+} {
+  const payloadSegment = accessToken.split('.')[1];
+  if (!payloadSegment || typeof globalThis.atob !== 'function') {
+    throw new TypeError('Guest access token is malformed or cannot be decoded.');
+  }
+  const normalizedSegment = payloadSegment
+    .replace(/-/g, '+')
+    .replace(/_/g, '/')
+    .padEnd(Math.ceil(payloadSegment.length / 4) * 4, '=');
+  let payload: unknown;
+  try {
+    payload = JSON.parse(globalThis.atob(normalizedSegment));
+  } catch (error) {
+    throw new TypeError(
+      `Guest access token payload is invalid: ${error instanceof Error ? error.message : 'decode failed'}`,
+    );
+  }
+  if (typeof payload !== 'object' || payload === null) {
+    throw new TypeError('Guest access token payload is invalid.');
+  }
+  const claims = payload as Record<string, unknown>;
+  if (
+    claims.role !== 'guest' ||
+    typeof claims.sub !== 'string' ||
+    typeof claims.deviceId !== 'string' ||
+    typeof claims.familyId !== 'string' ||
+    typeof claims.jti !== 'string' ||
+    typeof claims.exp !== 'number' ||
+    !Number.isFinite(claims.exp)
+  ) {
+    throw new TypeError('Guest access token is missing required identity claims.');
+  }
+  return {
+    accessExpiresAt: claims.exp * 1000,
+    identity: {
+      userId: claims.sub,
+      role: 'guest',
+      deviceId: claims.deviceId,
+      familyId: claims.familyId,
+      jti: claims.jti,
+    },
+  };
 }
 
 export function assertSessionRole(role: KonaRole): void {

@@ -26,6 +26,13 @@ export const endpoints = {
     // the verified route accepts `?locale=<code>`.
     translate: `${API_V1}/i18n/translate`,
   },
+  speech: {
+    transcribe: `${API_V1}/speech/transcribe`,
+  },
+  telemetry: {
+    pickupEta: (tripId: string) =>
+      `${API_V1}/telemetry/pickup-eta/${tripId}`,
+  },
   payments: {
     checkoutStk: `${API_V1}/payments/checkout/stk`,
     intent: (intentId: string) => `${API_V1}/payments/intents/${intentId}`,

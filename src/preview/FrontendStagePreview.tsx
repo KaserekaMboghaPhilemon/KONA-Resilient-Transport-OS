@@ -22,6 +22,7 @@ import {
   type PassengerTripState,
   type PassengerTerrainType,
   type PassengerBookingEstimate,
+  type PassengerRouteCoordinates,
 } from '../features/passenger/PassengerHubScreen';
 import { DriverHubScreen } from '../features/driver/DriverHubScreen';
 import { AdminDashboardScreen } from '../features/admin/AdminDashboardScreen';
@@ -82,10 +83,7 @@ export interface FrontendStagePreviewProps {
   offlineStore?: OfflineStore;
   resolvePassengerCoordinates?: (
     draft: PassengerBookingDraft,
-  ) => Promise<{
-    pickup: { latitude: number; longitude: number };
-    destination: { latitude: number; longitude: number };
-  }>;
+  ) => Promise<PassengerRouteCoordinates>;
   paymentPhoneE164?: string;
 }
 
@@ -107,8 +105,10 @@ export function FrontendStagePreview({
   const [offline, setOffline] = useState(initialOffline);
   const [driverOnline, setDriverOnline] = useState(true);
   const [bookingDraft, setBookingDraft] = useState<PassengerBookingDraft>({
-    pickup: '',
-    destination: '',
+    pickup: 'Kibera Stage 42, Nairobi',
+    destination: 'Kenyatta National Hospital',
+    pickupCoordinates: { latitude: -1.3127, longitude: 36.7885 },
+    destinationCoordinates: { latitude: -1.3013, longitude: 36.807 },
     vehicleTier: 'BODA_BODA',
     terrainType: 'PAVED',
     orderMode: 'NORMAL',
@@ -121,6 +121,7 @@ export function FrontendStagePreview({
   const [sessionIdentity, setSessionIdentity] = useState<AuthIdentity | null>(null);
   const [sessionError, setSessionError] = useState<string>();
   const [sessionResolved, setSessionResolved] = useState(!apiClient);
+  const [guestSessionBusy, setGuestSessionBusy] = useState(false);
   const [activeOrderId, setActiveOrderId] = useState<string>();
   const [liveOrder, setLiveOrder] = useState<PassengerOrder>();
   const [queuedOrder, setQueuedOrder] = useState<{
@@ -144,6 +145,14 @@ export function FrontendStagePreview({
   const selectedLocale =
     PREVIEW_LOCALES.find((locale) => locale.code === preferences.locale) ??
     PREVIEW_LOCALES[0];
+  const handleUnauthorized = (error: unknown) => {
+    if (!(error instanceof ApiClientError) || error.normalized.error.status !== 401) {
+      return;
+    }
+    setSessionIdentity(null);
+    setSessionResolved(true);
+    setSessionError('401 Unauthorized. Recover your passenger guest session to continue; queued orders are preserved.');
+  };
 
   useEffect(() => {
     let active = true;
@@ -165,6 +174,7 @@ export function FrontendStagePreview({
       })
       .catch((error: unknown) => {
         if (active) {
+          handleUnauthorized(error);
           setSessionResolved(true);
           setSessionError(
             error instanceof Error ? error.message : 'Unable to inspect the saved session.',
@@ -175,6 +185,39 @@ export function FrontendStagePreview({
       active = false;
     };
   }, [apiClient]);
+
+  const handleCreateGuestSession = async () => {
+    if (!apiClient) {
+      setSessionError('The KONA API client is not configured.');
+      return;
+    }
+    if (offline) {
+      setSessionError('Guest session creation requires a network connection.');
+      return;
+    }
+    setGuestSessionBusy(true);
+    setSessionError(undefined);
+    try {
+      await apiClient.createGuestSession({
+        preferredLocale: selectedLocale.code,
+      });
+      const identity = await apiClient.getSessionIdentity();
+      if (!identity || identity.role !== 'guest') {
+        throw new Error('The saved guest session could not be restored.');
+      }
+      setSessionIdentity(identity);
+      setSessionResolved(true);
+    } catch (error) {
+      handleUnauthorized(error);
+      setSessionError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to create a passenger guest session.',
+      );
+    } finally {
+      setGuestSessionBusy(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -187,7 +230,14 @@ export function FrontendStagePreview({
     const refreshOutbox = async () => {
       const pending = await offlineStore.list('pending');
       const retrying = await offlineStore.list('retrying');
-      if (active) setOutboxCount(pending.length + retrying.length);
+      if (active) {
+        setOutboxCount(pending.length + retrying.length);
+        if (retrying.some((record) => record.last_error === 'Authentication required.')) {
+          setSessionIdentity(null);
+          setSessionResolved(true);
+          setSessionError('401 Unauthorized. Recover your passenger guest session to continue; queued orders are preserved.');
+        }
+      }
     };
     void refreshOutbox().catch((error: unknown) => {
       if (active) {
@@ -202,6 +252,7 @@ export function FrontendStagePreview({
         .then(refreshOutbox)
         .catch((error: unknown) => {
           if (active) {
+            handleUnauthorized(error);
             setBookingError(
               error instanceof Error ? error.message : 'Passenger outbox replay failed.',
             );
@@ -233,6 +284,7 @@ export function FrontendStagePreview({
         }
       } catch (error) {
         if (active) {
+          handleUnauthorized(error);
           setBookingError(
             error instanceof Error ? error.message : 'Unable to refresh passenger order status.',
           );
@@ -273,6 +325,7 @@ export function FrontendStagePreview({
       })
       .catch((error: unknown) => {
         if (active) {
+          handleUnauthorized(error);
           setBookingError(
             error instanceof Error ? error.message : 'Queued order replay failed.',
           );
@@ -389,7 +442,23 @@ export function FrontendStagePreview({
   const paymentIntent = livePaymentIntent ?? previewPaymentIntent;
   const toBookingRequest = async (
     draft: PassengerBookingDraft,
+    validatedCoordinates?: PassengerRouteCoordinates,
   ): Promise<PassengerBookingRequest> => {
+    if (validatedCoordinates) {
+      return {
+        pickup: {
+          label: draft.pickup.trim(),
+          ...validatedCoordinates.pickup,
+        },
+        destination: {
+          label: draft.destination.trim(),
+          ...validatedCoordinates.destination,
+        },
+        vehicle_tier: draft.vehicleTier,
+        terrain_type: draft.terrainType,
+        order_mode: draft.orderMode,
+      };
+    }
     if (!resolvePassengerCoordinates) {
       throw new Error('Live booking requires a configured pickup/dropoff coordinate resolver.');
     }
@@ -445,6 +514,11 @@ export function FrontendStagePreview({
     const pending = await offlineStore.list('pending');
     const retrying = await offlineStore.list('retrying');
     setOutboxCount(pending.length + retrying.length);
+    if (retrying.some((record) => record.last_error === 'Authentication required.')) {
+      setSessionIdentity(null);
+      setSessionResolved(true);
+      setSessionError('401 Unauthorized. Recover your passenger guest session to continue; queued orders are preserved.');
+    }
     setQueuedOrder({ booking, idempotencyKey });
     setBookingState('offline_queued');
     setTripState('queued_offline');
@@ -461,6 +535,7 @@ export function FrontendStagePreview({
   };
   const handleQuote = async (
     draft: PassengerBookingDraft,
+    coordinates?: PassengerRouteCoordinates,
   ): Promise<PassengerBookingEstimate> => {
     if (!apiClient || !sessionIdentity || !['client', 'guest'].includes(sessionIdentity.role)) {
       throw new Error('Sign in as a passenger to request a live route quote.');
@@ -468,11 +543,19 @@ export function FrontendStagePreview({
     if (offline) {
       throw new Error('Live quotes require a network connection; the displayed estimate is preview data.');
     }
-    const input = await toBookingRequest(draft);
-    const response = await apiClient.createPassengerQuote(input);
-    return mapQuote(response.quote);
+    try {
+      const input = await toBookingRequest(draft, coordinates);
+      const response = await apiClient.createPassengerQuote(input);
+      return mapQuote(response.quote);
+    } catch (error) {
+      handleUnauthorized(error);
+      throw error;
+    }
   };
-  const handleBook = async (draft: PassengerBookingDraft) => {
+  const handleBook = async (
+    draft: PassengerBookingDraft,
+    coordinates?: PassengerRouteCoordinates,
+  ) => {
     if (!draft.pickup.trim() || !draft.destination.trim()) {
       setBookingError('Enter both pickup and destination.');
       setBookingState('error');
@@ -504,7 +587,7 @@ export function FrontendStagePreview({
     let resolvedInput: PassengerBookingRequest | undefined;
     const idempotencyKey = generateIdempotencyKey();
     try {
-      resolvedInput = await toBookingRequest(draft);
+      resolvedInput = await toBookingRequest(draft, coordinates);
       if (offline) {
         await queuePassengerOrder(resolvedInput, idempotencyKey);
         return;
@@ -518,6 +601,7 @@ export function FrontendStagePreview({
       setTripState(mapPassengerTripState(response.order.status));
       setBookingState('confirmed');
     } catch (error) {
+      handleUnauthorized(error);
       const networkFailure =
         error instanceof ApiClientError &&
         (error.normalized.error.status === 0 || error.normalized.retryable);
@@ -550,6 +634,29 @@ export function FrontendStagePreview({
     setTripState('cancelled');
     setActiveOrderId(undefined);
   };
+  const handleRefreshOutbox = async () => {
+    try {
+      if (offlineStore) {
+        await offlineStore.manualRetry();
+        if (!offline && sessionIdentity?.role === 'client') {
+          await offlineStore.process();
+        }
+        const pending = await offlineStore.list('pending');
+        const retrying = await offlineStore.list('retrying');
+        setOutboxCount(pending.length + retrying.length);
+      }
+      if (apiClient && activeOrderId && !offline) {
+        const response = await apiClient.getPassengerOrder(activeOrderId);
+        setLiveOrder(response.order);
+        setTripState(mapPassengerTripState(response.order.status));
+      }
+    } catch (error) {
+      handleUnauthorized(error);
+      setBookingError(
+        error instanceof Error ? error.message : 'Unable to refresh passenger order and outbox.',
+      );
+    }
+  };
   const handleInitiateSos = async () => {
     setSosError(undefined);
     setSosConfirmation(undefined);
@@ -568,6 +675,7 @@ export function FrontendStagePreview({
       });
       setSosConfirmation(`SOS session ${result.session.session_id} opened.`);
     } catch (error) {
+      handleUnauthorized(error);
       setSosError(
         error instanceof Error ? error.message : 'Unable to create an SOS session.',
       );
@@ -609,6 +717,7 @@ export function FrontendStagePreview({
       setLivePaymentIntent(response.intent);
       setPaymentLifecycle('awaiting_provider_confirmation');
     } catch (error) {
+      handleUnauthorized(error);
       setPaymentError(
         error instanceof Error ? error.message : 'Payment checkout request failed.',
       );
@@ -629,6 +738,7 @@ export function FrontendStagePreview({
         response.intent.status === 'succeeded' ? 'payment_secured' : 'failed',
       );
     } catch (error) {
+      handleUnauthorized(error);
       setPaymentError(
         error instanceof Error ? error.message : 'Payment reconciliation failed.',
       );
@@ -653,6 +763,19 @@ export function FrontendStagePreview({
                 tripState={tripState}
                 displayState={offline ? 'offline' : 'success'}
                 isOffline={offline}
+                lowData={preferences.lowData}
+                highContrast={preferences.highContrast}
+                reduceMotion={preferences.reduceMotion}
+                onOfflineChange={setOffline}
+                onLowDataChange={(lowData) =>
+                  setPreferences((current) => ({ ...current, lowData }))
+                }
+                onHighContrastChange={(highContrast) =>
+                  setPreferences((current) => ({ ...current, highContrast }))
+                }
+                onReduceMotionChange={(reduceMotion) =>
+                  setPreferences((current) => ({ ...current, reduceMotion }))
+                }
                 offlineQueuedCount={
                   offlineStore ? outboxCount : offline ? 3 : outboxCount
                 }
@@ -661,17 +784,27 @@ export function FrontendStagePreview({
                 bookingError={bookingError ?? sessionError}
                 estimate={estimate}
                 liveOrder={liveOrder}
-                telemetry={{
-                  h3Cell: '8928308280fffff',
-                  bleSignalDbm: -62,
-                  nearbyUnits: 12,
-                }}
+                sessionRole={
+                  sessionIdentity?.role ?? (!apiClient ? 'guest' : null)
+                }
+                sessionBusy={guestSessionBusy}
+                sessionError={sessionError}
+                onCreateGuestSession={
+                  apiClient && !offline && sessionResolved && !sessionIdentity
+                    ? handleCreateGuestSession
+                    : undefined
+                }
+                onResolveCoordinates={resolvePassengerCoordinates}
                 previewOnly={
                   !apiClient || (sessionResolved && !sessionIdentity)
                 }
                 activeLocale={selectedLocale}
                 onBookingDraftChange={handleBookingDraftChange}
-                onBook={handleBook}
+                onBook={
+                  !apiClient || sessionIdentity?.role === 'client'
+                    ? handleBook
+                    : undefined
+                }
                 onQuote={
                   apiClient &&
                   sessionResolved &&
@@ -681,8 +814,12 @@ export function FrontendStagePreview({
                     : undefined
                 }
                 onCancelTrip={activeOrderId ? handleCancelOrder : undefined}
+                onRefreshOutbox={handleRefreshOutbox}
                 onPayments={() => navigateToSection('payments')}
-                onLanguage={() => navigateToSection('language')}
+                onLanguage={() => {
+                  setLanguageOpen(true);
+                  navigateToSection('language');
+                }}
                 onCommunity={() => navigateToSection('community')}
                 onHelpline={() => navigateToSection('helpline')}
                 testID="stage-passenger"
