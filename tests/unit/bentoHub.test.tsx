@@ -4,6 +4,13 @@ jest.mock('react-native', () => {
   const React = require('react') as typeof import('react');
   const View = ({ children, ...props }: any) => React.createElement('View', props, children);
   const Text = ({ children, ...props }: any) => React.createElement('Text', props, children);
+  const ScrollView = ({
+    children,
+    testID,
+  }: {
+    children?: React.ReactNode;
+    testID?: string;
+  }) => React.createElement('ScrollView', { testID }, children);
   const TextInput = (props: import('react-native').TextInputProps) =>
     React.createElement('TextInput', props);
   const Pressable = ({ children, style, onPress, testID, accessibilityLabel, ...props }: any) =>
@@ -21,6 +28,7 @@ jest.mock('react-native', () => {
   return {
     View,
     Text,
+    ScrollView,
     TextInput,
     Pressable,
     ActivityIndicator: (props: any) => React.createElement('ActivityIndicator', props),
@@ -48,7 +56,7 @@ jest.mock('react-native', () => {
   };
 });
 
-import { cleanup, fireEvent, render } from '@testing-library/react-native';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react-native';
 
 afterEach(async () => {
   await cleanup();
@@ -75,6 +83,15 @@ describe('Adaptive passenger and driver Bento hubs', () => {
         />
         <PassengerHubScreen
           tripState="idle_booking"
+          bookingDraft={{
+            pickup: 'Kakuma 3',
+            destination: 'Kakuma Town Market',
+            pickupCoordinates: { latitude: 3.75, longitude: 34.79 },
+            destinationCoordinates: { latitude: 3.74, longitude: 34.8 },
+            vehicleTier: 'BODA_BODA',
+            terrainType: 'PAVED',
+            orderMode: 'NORMAL',
+          }}
           onBook={idleBook}
           testID="passenger"
         />
@@ -120,7 +137,7 @@ describe('Adaptive passenger and driver Bento hubs', () => {
       </ThemeProvider>,
     );
     fireEvent.press(view.getByTestId('passenger-book'));
-    expect(idleBook).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(idleBook).toHaveBeenCalledTimes(1));
     expect(view.queryByTestId('passenger-active-book')).toBeNull();
     expect(view.getByTestId('passenger-offline')).toBeTruthy();
     expect(view.getByTestId('driver')).toBeTruthy();
