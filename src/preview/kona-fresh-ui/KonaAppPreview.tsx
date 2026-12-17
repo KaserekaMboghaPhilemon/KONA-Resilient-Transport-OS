@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { getKonaRuntime, type KonaRuntime } from "./KonaRuntime";
+import PassengerHubScreen from "./PassengerHubScreen";
 
 /* ============================================================================
  * 1. TYPES, RBAC PERMISSIONS & OFFLINE ROLE CACHE DEFINITIONS
@@ -30,12 +31,7 @@ type VehicleTier =
   | "Cargo-Lorry";
 type TerrainType = "Paved" | "Gravel" | "Mud track";
 type OrderMode = "Normal" | "Emergency";
-type VoiceNoteSyncState =
-  | "pending"
-  | "uploading"
-  | "queued"
-  | "synced"
-  | "failed";
+type VoiceNoteSyncState = "local_draft" | "not_wired";
 type OutboxItemStatus =
   | "Queued — not yet sent"
   | "Syncing"
@@ -98,7 +94,9 @@ interface VoiceNoteItem {
   durationSeconds: number;
   attachmentRef: string;
   syncState: VoiceNoteSyncState;
-  deliveryReceipt: "Delivered" | "Read" | "Local Draft";
+  deliveryReceipt:
+    | "Local Draft — preview only"
+    | "Not uploaded — backend endpoint unavailable";
   transcript: string;
   confidence: number;
   locale: LocaleCode;
@@ -1134,7 +1132,6 @@ interface VoiceNoteCardProps {
   senderRole: "passenger" | "driver";
   locale: LocaleCode;
   isOffline: boolean;
-  onQueueOutbox: (item: OutboxQueueItem) => void;
   tokens: ThemeTokens;
 }
 
@@ -1142,7 +1139,6 @@ function VoiceNoteCard({
   senderRole,
   locale,
   isOffline,
-  onQueueOutbox,
   tokens,
 }: VoiceNoteCardProps) {
   const [consentGiven, setConsentGiven] = useState(false);
@@ -1162,8 +1158,8 @@ function VoiceNoteCard({
       senderRole: "driver",
       durationSeconds: 12,
       attachmentRef: "att_kna_98f21a",
-      syncState: "synced",
-      deliveryReceipt: "Read",
+      syncState: "not_wired",
+      deliveryReceipt: "Not uploaded — backend endpoint unavailable",
       transcript: "Niko karibu na lango la Kakuma 3, dakika tatu.",
       confidence: 0.91,
       locale: "sw-KE",
@@ -1196,7 +1192,7 @@ function VoiceNoteCard({
     }
     const id = `vn-${Date.now()}`;
     const idem = `idem-vn-${notes.length + 102}`;
-    const nextState: VoiceNoteSyncState = isOffline ? "queued" : "synced";
+    const nextState: VoiceNoteSyncState = isOffline ? "local_draft" : "not_wired";
     const newNote: VoiceNoteItem = {
       id,
       idempotencyKey: idem,
@@ -1204,7 +1200,9 @@ function VoiceNoteCard({
       durationSeconds: duration,
       attachmentRef: `att_kna_${Math.floor(100000 + Math.random() * 899999)}`,
       syncState: nextState,
-      deliveryReceipt: isOffline ? "Local Draft" : "Delivered",
+      deliveryReceipt: isOffline
+        ? "Local Draft — preview only"
+        : "Not uploaded — backend endpoint unavailable",
       transcript:
         simulatedConfidence < 0.72
           ? "Meet at green kiosk near Block 5 water tap"
@@ -1217,17 +1215,6 @@ function VoiceNoteCard({
     setIsRecording(false);
     setShowManualBox(false);
 
-    if (isOffline) {
-      onQueueOutbox({
-        id: `ob-${id}`,
-        type: "VOICE_NOTE",
-        summary: `Voice note (${duration}s) · ${newNote.attachmentRef}`,
-        status: "Queued — not yet sent",
-        createdAt: "Just now",
-        idempotencyKey: idem,
-        attempts: 0,
-      });
-    }
   };
 
   const handleSaveManualOverride = (noteId: string) => {
@@ -1254,8 +1241,8 @@ function VoiceNoteCard({
 
   return (
     <SectionContainer
-      title="Async Voice Notes (1–300s · STT Confidence)"
-      badge="Idempotent"
+      title="Voice Note Preview (1–300s · Sample Transcript)"
+      badge="LOCAL ONLY"
       errorText={validationError}
       tokens={tokens}
     >
@@ -1271,9 +1258,8 @@ function VoiceNoteCard({
           ]}
         >
           <Text style={[styles.bodySmall, { color: tokens.textPrimary }]}>
-            Privacy Notice: Voice notes are uploaded via opaque{" "}
-            <Text style={styles.monoInline}>attachment_ref</Text> and retained
-            for 72h for trip safety & dispute audit.
+            Voice-note audio capture and upload are preview-only and are not
+            connected to a backend endpoint. No audio is sent or retained.
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -1339,7 +1325,7 @@ function VoiceNoteCard({
                 ]}
               >
                 <Text style={styles.smallSolidBtnText}>
-                  {isOffline ? "Queue Offline" : "Send Note"}
+                  {isOffline ? "Save Local Draft" : "Save Local Preview"}
                 </Text>
               </Pressable>
             </View>
@@ -1425,15 +1411,13 @@ function VoiceNoteCard({
                       styles.noteReceiptText,
                       {
                         color:
-                          note.syncState === "queued"
+                          note.syncState === "local_draft"
                             ? tokens.warning
-                            : tokens.success,
+                            : tokens.textSecondary,
                       },
                     ]}
                   >
-                    {note.syncState === "queued"
-                      ? "Queued"
-                      : note.deliveryReceipt}
+                    {note.deliveryReceipt}
                   </Text>
                 </View>
 
@@ -1589,7 +1573,7 @@ const TERRAIN_FACTOR: Record<TerrainType, number> = {
 export function KonaAppPreview() {
   /* ---------------- Toolbar & Environment Simulation State ---------------- */
   const [runtime, setRuntime] = useState<KonaRuntime | null>(null);
-  const [themeMode, setThemeMode] = useState<ThemeMode>("light");
+  const [themeMode, setThemeMode] = useState<ThemeMode>("dark");
   const [reduceMotion, setReduceMotion] = useState<boolean>(false);
   const [isOffline, setIsOffline] = useState<boolean>(false);
   const [lowData, setLowData] = useState<boolean>(false);
@@ -1788,6 +1772,28 @@ export function KonaAppPreview() {
   const currentDispatchOrder =
     DRIVER_DISPATCH_QUEUE[dispatchIdx % DRIVER_DISPATCH_QUEUE.length];
 
+  const renderPassengerHubScreen = () => (
+    <PassengerHubScreen
+      runtime={runtime}
+      isOffline={isOffline}
+      lowData={lowData}
+      locale={locale}
+      supportedLocales={LOCALES}
+      themeMode={themeMode}
+      reduceMotion={reduceMotion}
+      onToggleOffline={() => setIsOffline((current) => !current)}
+      onToggleLowData={() => setLowData((current) => !current)}
+      onToggleReduceMotion={() => setReduceMotion((current) => !current)}
+      onThemeModeChange={setThemeMode}
+      onLocaleChange={(nextLocale) => {
+        const supportedLocale = LOCALES.find(
+          (candidate) => candidate === nextLocale,
+        );
+        if (supportedLocale) setLocale(supportedLocale);
+      }}
+    />
+  );
+
   const appendAudit = (action: string, targetId: string) => {
     setAuditLogs((prev) => [
       {
@@ -1886,19 +1892,10 @@ export function KonaAppPreview() {
               ? error.message
               : "The guest session could not be created.",
         });
+        setView("guest_quote");
         return;
       }
     }
-    const guestEnv: CachedSessionEnvelope = {
-      userId: "USR-GUEST-01",
-      fullName: "Guest Rider",
-      phone: "Unverified Guest",
-      role: "guest",
-      permissions: ROLE_PERMISSIONS.guest,
-      cachedAt: "Just now",
-      outboxCount: outbox.filter((i) => i.status !== "Synced").length,
-    };
-    setSession(guestEnv);
     setView("guest_quote");
   };
 
@@ -1920,6 +1917,12 @@ export function KonaAppPreview() {
 
   const handleCompleteSignup = () => {
     setOnboardingError(undefined);
+    if (selectedAccountType === "passenger") {
+      setOnboardingError(
+        "Client registration and sign-in are not wired to a confirmed backend endpoint. No passenger account or client session was created; use Guest Quote Mode instead.",
+      );
+      return;
+    }
     if (!fullNameInput.trim()) {
       setOnboardingError("Full name is required to create a KONA account.");
       return;
@@ -1968,26 +1971,6 @@ export function KonaAppPreview() {
       setView("driver_hub");
       return;
     }
-
-    const paxEnv: CachedSessionEnvelope = {
-      userId: "PAX-NEW-01",
-      fullName: fullNameInput.trim(),
-      phone: phoneInput.trim(),
-      email: emailInput.trim() || undefined,
-      role: "passenger",
-      permissions: ROLE_PERMISSIONS.passenger,
-      idType,
-      idNumber: idNumber.trim(),
-      address: addressInput.trim(),
-      preferredLandmark: landmarkInput.trim(),
-      emergencyContact: emergencyContact.trim(),
-      paymentPreference: paymentPref,
-      cachedAt: "Just now",
-      outboxCount: outbox.filter((i) => i.status !== "Synced").length,
-    };
-    setSession(paxEnv);
-    setPassengerTab("ride");
-    setView("passenger_hub");
   };
 
   /* ---------------- Fare Quote & Booking Handlers ---------------- */
@@ -2067,7 +2050,7 @@ export function KonaAppPreview() {
           <Text style={styles.simBrandPillText}>KONA OS</Text>
         </View>
         <Text style={styles.simTitleLabel}>
-          Uber-Style Live Preview (390×844)
+          KONA Passenger Hub · Preview Controls
         </Text>
       </View>
 
@@ -2772,7 +2755,9 @@ export function KonaAppPreview() {
         <Text
           style={[styles.primaryActionBtnText, { color: tokens.crimsonText }]}
         >
-          Create {selectedAccountType === "driver" ? "Driver" : "Passenger"} Account
+            {selectedAccountType === "driver"
+              ? "Create Driver Account"
+              : "Client Sign-Up Unavailable"}
         </Text>
       </Pressable>
     </ScrollView>
@@ -3031,7 +3016,6 @@ export function KonaAppPreview() {
           senderRole="passenger"
           locale={locale}
           isOffline={isOffline}
-          onQueueOutbox={enqueueOutboxItem}
           tokens={tokens}
         />
       </>
@@ -3045,17 +3029,12 @@ export function KonaAppPreview() {
       showsVerticalScrollIndicator={false}
     >
       <TopBackHeader
-        title="KONA Guest Fare & Voice Quote"
-        subtitle="Role: guest · ride:quote & voice:assist"
+        title="KONA Passenger Hub"
+        subtitle="Guest mode · live quotes · no persisted ride orders"
         onBack={() => setView("gate")}
-        rightBadge="SIGN UP"
-        onRightBadgePress={() => {
-          setSelectedAccountType("passenger");
-          setView("signup");
-        }}
         tokens={tokens}
       />
-      {renderFareBuilder(true)}
+      {renderPassengerHubScreen()}
     </ScrollView>
   );
 
@@ -3068,196 +3047,45 @@ export function KonaAppPreview() {
       >
         <TopBackHeader
           title="KONA Passenger Hub"
-          subtitle={`${session?.fullName ?? "Passenger"} · Role: passenger`}
+          subtitle="Access is determined by the secure KONA session"
           onBack={() => setView("gate")}
-          rightBadge="SOS"
-          onRightBadgePress={() =>
-            setProtocolError({
-              code: "503",
-              title: "SOS Safety Alert Armed",
-              detail: `Emergency contact ${
-                emergencyContact || "+254701998877"
-              } & corridor dispatch notified via SMS/USSD fallback.`,
-            })
-          }
           tokens={tokens}
         />
 
-        {passengerTab === "ride" ? renderFareBuilder(false) : null}
+        {passengerTab === "ride" ? renderPassengerHubScreen() : null}
 
         {passengerTab === "activity" ? (
           <SectionContainer
             title="Trips & Outbox Activity"
-            badge={`${outbox.filter((o) => o.status !== "Synced").length} pending`}
+            badge="HISTORY API UNAVAILABLE"
             tokens={tokens}
           >
-            {tripHistory.map((trp) => (
-              <View
-                key={trp.id}
-                style={[
-                  styles.listCard,
-                  {
-                    backgroundColor: tokens.bgScreen,
-                    borderColor: tokens.borderHairline,
-                    borderWidth: tokens.borderWidth,
-                  },
-                ]}
-              >
-                <Text
-                  style={[styles.listCardTitle, { color: tokens.textPrimary }]}
-                >
-                  {trp.id} · KES {trp.fareKes} ({trp.status})
-                </Text>
-                <Text
-                  style={[styles.captionText, { color: tokens.textSecondary }]}
-                >
-                  {trp.routeLabel} · {trp.tier} · {trp.paymentMethod}
-                </Text>
-              </View>
-            ))}
+            <Text style={[styles.bodySmall, { color: tokens.textSecondary }]}>
+              A passenger trip-history endpoint is not mounted. The Ride tab shows the last locally cached order and only server-confirmed live status.
+            </Text>
           </SectionContainer>
         ) : null}
 
         {passengerTab === "wallet" ? (
           <SectionContainer
-            title="M-Pesa STK & Cash Settlement"
-            badge={`State: ${paymentStatus}`}
+            title="Trip payment"
+            badge="SERVER-CONFIRMED ONLY"
             tokens={tokens}
           >
-            <View style={styles.rowGap8}>
-              {(["M-Pesa", "Cash"] as const).map((pm) => (
-                <Pressable
-                  key={pm}
-                  accessibilityRole="button"
-                  onPress={() => setPaymentMethod(pm)}
-                  style={[
-                    styles.chipButton,
-                    styles.flex1,
-                    {
-                      backgroundColor:
-                        paymentMethod === pm ? tokens.cyanSoft : tokens.bgScreen,
-                      borderColor:
-                        paymentMethod === pm ? tokens.cyan : tokens.borderInput,
-                      borderWidth: tokens.borderWidth,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.chipButtonText,
-                      { color: tokens.textPrimary },
-                    ]}
-                  >
-                    {pm}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-
-            <View style={styles.rowGap8}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() =>
-                  setPaymentStatus(
-                    paymentMethod === "M-Pesa" ? "stk_pending" : "cash_recorded"
-                  )
-                }
-                style={[
-                  styles.primaryActionBtn,
-                  styles.flex1,
-                  { backgroundColor: tokens.crimson },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.primaryActionBtnText,
-                    { color: tokens.crimsonText },
-                  ]}
-                >
-                  {paymentMethod === "M-Pesa"
-                    ? `Send STK (KES ${quoteFareKes})`
-                    : `Record Cash (KES ${quoteFareKes})`}
-                </Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setPaymentStatus("split_settled")}
-                style={[
-                  styles.secondaryActionBtn,
-                  {
-                    backgroundColor: tokens.bgScreen,
-                    borderColor: tokens.borderInput,
-                    borderWidth: tokens.borderWidth,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.secondaryActionBtnText,
-                    { color: tokens.textPrimary },
-                  ]}
-                >
-                  Reconcile Intent
-                </Text>
-              </Pressable>
-            </View>
-
-            <View style={styles.wrapRow}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setPaymentStatus("escrow_locked")}
-                style={[
-                  styles.miniPillBtn,
-                  {
-                    borderColor: tokens.cyan,
-                    backgroundColor: tokens.cyanSoft,
-                  },
-                ]}
-              >
-                <Text
-                  style={[styles.miniPillText, { color: tokens.textPrimary }]}
-                >
-                  Lock Split-Escrow
-                </Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setPaymentStatus("timeout_reversed")}
-                style={[
-                  styles.miniPillBtn,
-                  {
-                    borderColor: tokens.warning,
-                    backgroundColor: tokens.warningSoft,
-                  },
-                ]}
-              >
-                <Text
-                  style={[styles.miniPillText, { color: tokens.textPrimary }]}
-                >
-                  Simulate Timeout Reversal
-                </Text>
-              </Pressable>
-            </View>
+            <Text style={[styles.bodySmall, { color: tokens.textSecondary }]}>
+              Open Ride after a server-confirmed completed trip to create or reconcile M-Pesa checkout. Cash is a driver handoff, not an online checkout.
+            </Text>
           </SectionContainer>
         ) : null}
 
         {passengerTab === "account" ? (
           <SectionContainer title="Passenger Profile & RBAC" tokens={tokens}>
-            <Text style={[styles.bodySmall, { color: tokens.textPrimary }]}>
-              Name: {session?.fullName} · Phone: {session?.phone}
-            </Text>
             <Text style={[styles.captionText, { color: tokens.textSecondary }]}>
-              ID: {session?.idType} ({session?.idNumber}) · Address:{" "}
-              {session?.address}
-            </Text>
-            <Text style={[styles.captionText, { color: tokens.textSecondary }]}>
-              Permissions: {session?.permissions.join(", ")}
+              The account profile endpoint is available to authenticated clients, but this preview has no client sign-in flow. Profile fields are not simulated or displayed.
             </Text>
           </SectionContainer>
         ) : null}
 
-        {renderOutboxSection()}
       </ScrollView>
 
       <BottomTabBar<PassengerTab>
@@ -3508,7 +3336,6 @@ export function KonaAppPreview() {
             senderRole="driver"
             locale={locale}
             isOffline={isOffline}
-            onQueueOutbox={enqueueOutboxItem}
             tokens={tokens}
           />
 
