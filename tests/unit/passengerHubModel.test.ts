@@ -1,8 +1,11 @@
 import {
   buildPassengerBooking,
+  canCancelPassengerOrder,
   canRequestPassengerOrder,
+  getPassengerOrderProgress,
   isActivePassengerOrder,
   isPassengerOrder,
+  isPickupEtaResponse,
   readQueuedPassengerBooking,
 } from "../../src/preview/kona-fresh-ui/PassengerHubModel";
 import type { PassengerOrder } from "../../src/client/types";
@@ -136,6 +139,50 @@ describe("PassengerHubModel", () => {
     expect(isActivePassengerOrder(validOrder)).toBe(true);
     expect(
       isActivePassengerOrder({ ...validOrder, status: "completed" }),
+    ).toBe(false);
+  });
+
+  it("derives a lifecycle highlight from the server status without inventing event timestamps", () => {
+    const progress = getPassengerOrderProgress("en_route_pickup");
+    expect(progress.terminalLabel).toBeNull();
+    expect(progress.steps.find((step) => step.state === "current")?.label).toBe(
+      "Driver en route",
+    );
+    expect(getPassengerOrderProgress("cancelled")).toEqual({
+      terminalLabel: "Order cancelled",
+      steps: [],
+    });
+  });
+
+  it("allows cancellation only before the ride is in progress or terminal", () => {
+    expect(canCancelPassengerOrder("awaiting_driver")).toBe(true);
+    expect(canCancelPassengerOrder("in_trip")).toBe(false);
+    expect(canCancelPassengerOrder("completed")).toBe(false);
+    expect(canCancelPassengerOrder("cancelled")).toBe(false);
+  });
+
+  it("validates cached pickup ETA snapshots before displaying them", () => {
+    const eta = {
+      status: "stale",
+      pickup_eta: {
+        vehicle_tier: "Boda-Boda",
+        terrain_type: "Paved",
+        terrain_factor: 1,
+        pickup_distance_meters: null,
+        pickup_eta_seconds: null,
+        is_stale: true,
+        ble_homing_active: false,
+      },
+      sms_summary: "PICKUP GPS STALE ETA N/A",
+      base45_summary: "",
+      ussd_summary: "GPS STALE - ETA N/A",
+    };
+    expect(isPickupEtaResponse(eta)).toBe(true);
+    expect(
+      isPickupEtaResponse({
+        ...eta,
+        pickup_eta: { ...eta.pickup_eta, pickup_eta_seconds: Number.NaN },
+      }),
     ).toBe(false);
   });
 });

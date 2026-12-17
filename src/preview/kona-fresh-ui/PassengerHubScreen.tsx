@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,6 +9,13 @@ import {
   TextInput,
   View,
 } from "react-native";
+import {
+  getVoiceRecognitionConstructor,
+  speakPassengerText,
+  speechLanguage,
+  stopPassengerSpeech,
+  type VoiceRecognitionLike,
+} from "../../features/passenger/voiceAssist";
 import { endpoints } from "../../client/endpoints";
 import { generateIdempotencyKey } from "../../client/idempotency";
 import type {
@@ -22,8 +30,11 @@ import type { KonaRuntime } from "./KonaRuntime";
 import {
   buildPassengerBooking,
   canRequestPassengerOrder,
+  canCancelPassengerOrder,
+  getPassengerOrderProgress,
   isActivePassengerOrder,
   isPassengerOrder,
+  isPickupEtaResponse,
   readQueuedPassengerBooking,
   type PassengerHubBookingInput,
   type PassengerHubMode,
@@ -31,9 +42,23 @@ import {
   type PassengerHubVehicle,
   type QueuedPassengerBooking,
 } from "./PassengerHubModel";
+import {
+  applyReviewedVoiceText,
+  type VoiceAssistTarget,
+} from "./VoiceAssistModel";
+import {
+  canStartNewPaymentAttempt,
+  hasVerifiedPaymentReceipt,
+  isAwaitingPaymentConfirmation,
+  isSubmittedPaymentComplaint,
+  isTripStkPaymentIntent,
+  readPassengerPaymentAttempt,
+  type SubmittedPaymentComplaint,
+} from "./PassengerPaymentModel";
 
 type ThemeMode = "light" | "dark" | "high-contrast";
 type QuoteState = "idle" | "loading" | "ready" | "cached" | "error";
+type VoiceReadoutScope = "summary" | "safety";
 type ScreenFeedback = { kind: "error" | "notice"; message: string } | null;
 
 interface PassengerHubScreenProps {
@@ -54,9 +79,17 @@ interface PassengerHubScreenProps {
 interface CachedOwnedOrder {
   ownerId: string;
   order: PassengerOrder;
+  lastResponseReceivedAt?: number;
+}
+
+interface CachedPickupEta {
+  ownerId: string;
+  eta: PickupEtaResponse;
+  lastResponseReceivedAt: number;
 }
 
 const POLL_INTERVAL_MS = 5_000;
+const LOW_DATA_POLL_INTERVAL_MS = 30_000;
 const DEFAULT_BOOKING: PassengerHubBookingInput = {
   pickup: {
     label: "Kibera Stage 42, Nairobi",
@@ -206,24 +239,51 @@ export default function PassengerHubScreen({
   const [quoteState, setQuoteState] = useState<QuoteState>("idle");
   const [quoteKey, setQuoteKey] = useState<string | null>(null);
   const [order, setOrder] = useState<PassengerOrder | null>(null);
+  const [lastOrderResponseAt, setLastOrderResponseAt] = useState<number | null>(
+    null,
+  );
+  const [orderRefreshFailed, setOrderRefreshFailed] = useState(false);
   const [queuedBooking, setQueuedBooking] =
     useState<QueuedPassengerBooking | null>(null);
   const [eta, setEta] = useState<PickupEtaResponse | null>(null);
+  const [lastEtaResponseAt, setLastEtaResponseAt] = useState<number | null>(
+    null,
+  );
+  const [etaRefreshFailed, setEtaRefreshFailed] = useState(false);
   const [paymentIntent, setPaymentIntent] = useState<PaymentIntent | null>(null);
   const [paymentPhone, setPaymentPhone] = useState("");
+  const [paymentAttemptKey, setPaymentAttemptKey] = useState<string | null>(null);
+  const [paymentIssueDescription, setPaymentIssueDescription] = useState("");
+  const [paymentIssue, setPaymentIssue] =
+    useState<SubmittedPaymentComplaint | null>(null);
   const [feedback, setFeedback] = useState<ScreenFeedback>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
-  const [summaryVisible, setSummaryVisible] = useState(true);
   const [sosModalVisible, setSosModalVisible] = useState(false);
   const [languageModalVisible, setLanguageModalVisible] = useState(false);
   const [languageSearch, setLanguageSearch] = useState("");
   const [languages, setLanguages] = useState<LanguageMetadata[]>([]);
   const [languageLoading, setLanguageLoading] = useState(false);
   const [languageError, setLanguageError] = useState<string | null>(null);
+  const [voiceTarget, setVoiceTarget] = useState<VoiceAssistTarget>("pickup");
+  const [voiceDraft, setVoiceDraft] = useState("");
+  const [voiceDraftSource, setVoiceDraftSource] = useState<
+    "manual" | "browser" | null
+  >(null);
+  const [voiceStatus, setVoiceStatus] = useState(
+    "No transcript yet. Use browser speech recognition when available or type a place name.",
+  );
+  const [voiceListening, setVoiceListening] = useState(false);
+  const [voiceReadoutEnabled, setVoiceReadoutEnabled] = useState(true);
+  const [voiceReadoutScope, setVoiceReadoutScope] =
+    useState<VoiceReadoutScope>("summary");
+  const [voiceReadoutText, setVoiceReadoutText] = useState("");
   const pollInFlight = useRef(false);
+  const paymentPollInFlight = useRef(false);
+  const paymentActionInFlight = useRef(false);
   const queueSendInFlight = useRef(false);
   const autoSyncKey = useRef<string | null>(null);
+  const voiceRecognition = useRef<VoiceRecognitionLike | null>(null);
 
   const canBook = canRequestPassengerOrder(identity);
   const canQuote = identity?.role === "client" || identity?.role === "guest";
@@ -290,11 +350,43 @@ export default function PassengerHubScreen({
           );
           if (isCachedOwnedOrder(cachedValue, restoredIdentity.userId)) {
             setOrder(cachedValue.order);
+            setLastOrderResponseAt(
+              isFiniteNumber(cachedValue.lastResponseReceivedAt)
+                ? cachedValue.lastResponseReceivedAt
+                : null,
+            );
+            const cachedEta = await runtime.offlineStorage.getEntity(
+              "passenger-eta",
+              cachedValue.order.order_id,
+            );
+            if (isCachedPickupEta(cachedEta, restoredIdentity.userId)) {
+              setEta(cachedEta.eta);
+              setLastEtaResponseAt(cachedEta.lastResponseReceivedAt);
+            }
             const cachedPayment = await runtime.offlineStorage.getEntity(
               "passenger-payment",
               cachedValue.order.order_id,
             );
-            if (isPaymentIntent(cachedPayment)) setPaymentIntent(cachedPayment);
+            if (
+              isTripStkPaymentIntent(
+                cachedPayment,
+                cachedValue.order.order_id,
+              )
+            ) {
+              setPaymentIntent(cachedPayment);
+              setPaymentAttemptKey(cachedPayment.idempotency_key);
+            }
+            const savedAttempt = await runtime.offlineStorage.getEntity(
+              "passenger-payment-attempt",
+              cachedValue.order.order_id,
+            );
+            const restoredAttempt = readPassengerPaymentAttempt(
+              savedAttempt,
+              cachedValue.order.order_id,
+            );
+            if (restoredAttempt) {
+              setPaymentAttemptKey(restoredAttempt.idempotencyKey);
+            }
           }
         }
         const queue = await runtime.offlineStore.list();
@@ -341,19 +433,59 @@ export default function PassengerHubScreen({
       try {
         const response = await runtime.apiClient?.getPassengerOrder(order.order_id);
         if (!active || !response) return;
+        const receivedAt = Date.now();
         setOrder(response.order);
-        await cacheOwnedOrder(runtime, identity.userId, response.order);
+        setLastOrderResponseAt(receivedAt);
+        setOrderRefreshFailed(false);
+        await cacheOwnedOrder(runtime, identity.userId, response.order, receivedAt);
         if (
           ["assigned", "en_route_pickup"].includes(response.order.status) &&
           response.order.active_driver_id
         ) {
-          const etaResponse = await runtime.apiClient?.getPickupEta(
+          try {
+            const etaResponse = await runtime.apiClient?.getPickupEta(
+              response.order.order_id,
+            );
+            if (active && etaResponse) {
+              if (!isPickupEtaResponse(etaResponse)) {
+                throw new Error("Telemetry service returned an invalid pickup ETA.");
+              }
+              const etaReceivedAt = Date.now();
+              setEta(etaResponse);
+              setLastEtaResponseAt(etaReceivedAt);
+              setEtaRefreshFailed(false);
+              await runtime.offlineStorage.putEntity(
+                "passenger-eta",
+                response.order.order_id,
+                {
+                  ownerId: identity.userId,
+                  eta: etaResponse,
+                  lastResponseReceivedAt: etaReceivedAt,
+                } satisfies CachedPickupEta,
+              );
+            }
+          } catch (error) {
+            if (active) {
+              setEtaRefreshFailed(true);
+              setFeedback({
+                kind: "notice",
+                message: `Pickup estimate refresh unavailable; showing its last saved value. ${errorMessage(error)}`,
+              });
+            }
+          }
+        } else {
+          setEta(null);
+          setLastEtaResponseAt(null);
+          setEtaRefreshFailed(false);
+          await runtime.offlineStorage.deleteEntity(
+            "passenger-eta",
             response.order.order_id,
           );
-          if (active && etaResponse) setEta(etaResponse);
         }
       } catch (error) {
         if (active) {
+          setOrderRefreshFailed(true);
+          setEtaRefreshFailed(true);
           setFeedback({
             kind: "notice",
             message: `Live refresh unavailable; showing the last saved trip. ${errorMessage(error)}`,
@@ -364,33 +496,42 @@ export default function PassengerHubScreen({
       }
     };
     void poll();
-    const timer = setInterval(() => void poll(), POLL_INTERVAL_MS);
+    const timer = setInterval(
+      () => void poll(),
+      lowData ? LOW_DATA_POLL_INTERVAL_MS : POLL_INTERVAL_MS,
+    );
     return () => {
       active = false;
       clearInterval(timer);
     };
-  }, [identity, isOffline, order?.order_id, order?.status, runtime]);
+  }, [identity, isOffline, lowData, order?.order_id, order?.status, runtime]);
 
   useEffect(() => {
     if (
       !runtime?.apiClient ||
       !paymentIntent ||
-      !["initiated", "pending_provider"].includes(paymentIntent.status) ||
+      !order ||
+      !isAwaitingPaymentConfirmation(paymentIntent) ||
       isOffline
     ) {
       return;
     }
     let active = true;
     const poll = async () => {
+      if (paymentPollInFlight.current) return;
+      paymentPollInFlight.current = true;
       try {
         const response = await runtime.apiClient?.getPaymentIntent(
           paymentIntent.intent_id,
         );
         if (!active || !response) return;
+        if (!isTripStkPaymentIntent(response.intent, order.order_id)) {
+          throw new Error("Payment service returned an invalid trip payment intent.");
+        }
         setPaymentIntent(response.intent);
         await runtime.offlineStorage.putEntity(
           "passenger-payment",
-          response.intent.order_id ?? response.intent.intent_id,
+          order.order_id,
           response.intent,
         );
       } catch (error) {
@@ -400,6 +541,8 @@ export default function PassengerHubScreen({
             message: `Payment status could not be refreshed. ${errorMessage(error)}`,
           });
         }
+      } finally {
+        paymentPollInFlight.current = false;
       }
     };
     void poll();
@@ -408,7 +551,13 @@ export default function PassengerHubScreen({
       active = false;
       clearInterval(timer);
     };
-  }, [isOffline, paymentIntent?.intent_id, paymentIntent?.status, runtime]);
+  }, [
+    isOffline,
+    order?.order_id,
+    paymentIntent?.intent_id,
+    paymentIntent?.status,
+    runtime,
+  ]);
 
   const updateRoute = (
     field: "pickup" | "destination",
@@ -426,8 +575,11 @@ export default function PassengerHubScreen({
   const persistOrder = useCallback(
     async (nextOrder: PassengerOrder) => {
       if (!runtime || !identity) return;
+      const receivedAt = Date.now();
       setOrder(nextOrder);
-      await cacheOwnedOrder(runtime, identity.userId, nextOrder);
+      setLastOrderResponseAt(receivedAt);
+      setOrderRefreshFailed(false);
+      await cacheOwnedOrder(runtime, identity.userId, nextOrder, receivedAt);
     },
     [identity, runtime],
   );
@@ -640,6 +792,8 @@ export default function PassengerHubScreen({
     if (!runtime?.apiClient || !identity || identity.role !== "client" || !order) {
       return;
     }
+    if (pollInFlight.current) return;
+    pollInFlight.current = true;
     setBusyAction("refresh");
     setFeedback(null);
     try {
@@ -649,20 +803,59 @@ export default function PassengerHubScreen({
         ["assigned", "en_route_pickup"].includes(response.order.status) &&
         response.order.active_driver_id
       ) {
-        setEta(await runtime.apiClient.getPickupEta(response.order.order_id));
+        try {
+          const etaResponse = await runtime.apiClient.getPickupEta(
+            response.order.order_id,
+          );
+          if (!isPickupEtaResponse(etaResponse)) {
+            throw new Error("Telemetry service returned an invalid pickup ETA.");
+          }
+          const receivedAt = Date.now();
+          setEta(etaResponse);
+          setLastEtaResponseAt(receivedAt);
+          setEtaRefreshFailed(false);
+          await runtime.offlineStorage.putEntity(
+            "passenger-eta",
+            response.order.order_id,
+            {
+              ownerId: identity.userId,
+              eta: etaResponse,
+              lastResponseReceivedAt: receivedAt,
+            } satisfies CachedPickupEta,
+          );
+        } catch (error) {
+          setEtaRefreshFailed(true);
+          setFeedback({
+            kind: "notice",
+            message: `Order refreshed; pickup estimate could not be refreshed. ${errorMessage(error)}`,
+          });
+        }
+      } else {
+        setEta(null);
+        setLastEtaResponseAt(null);
+        setEtaRefreshFailed(false);
+        await runtime.offlineStorage.deleteEntity(
+          "passenger-eta",
+          response.order.order_id,
+        );
       }
     } catch (error) {
+      setOrderRefreshFailed(true);
+      setEtaRefreshFailed(true);
       setFeedback({
         kind: "notice",
         message: `The last saved trip is still shown. ${errorMessage(error)}`,
       });
     } finally {
+      pollInFlight.current = false;
       setBusyAction(null);
     }
   };
 
   const cancelOrder = async () => {
     if (!runtime?.apiClient || !order || identity?.role !== "client") return;
+    if (pollInFlight.current || !canCancelPassengerOrder(order.status)) return;
+    pollInFlight.current = true;
     setBusyAction("cancel");
     setFeedback(null);
     try {
@@ -673,12 +866,20 @@ export default function PassengerHubScreen({
     } catch (error) {
       setFeedback({ kind: "error", message: errorMessage(error) });
     } finally {
+      pollInFlight.current = false;
       setBusyAction(null);
     }
   };
 
-  const startStkCheckout = async () => {
+  const startStkCheckout = async (startNewAttempt = false) => {
     if (!runtime?.apiClient || !identity || !order || !canQuote) return;
+    if (order.status !== "completed") {
+      setFeedback({
+        kind: "notice",
+        message: "This trip is already marked settled; no new M-Pesa request was sent.",
+      });
+      return;
+    }
     if (isOffline) {
       setFeedback({
         kind: "notice",
@@ -687,6 +888,7 @@ export default function PassengerHubScreen({
       });
       return;
     }
+    if (paymentActionInFlight.current) return;
     if (!/^\+[1-9]\d{1,14}$/.test(paymentPhone.trim())) {
       setFeedback({
         kind: "error",
@@ -694,9 +896,23 @@ export default function PassengerHubScreen({
       });
       return;
     }
+    paymentActionInFlight.current = true;
     setBusyAction("payment");
     setFeedback(null);
     try {
+      let idempotencyKey = paymentAttemptKey;
+      if (
+        !idempotencyKey ||
+        (startNewAttempt && idempotencyKey === paymentIntent?.idempotency_key)
+      ) {
+        idempotencyKey = generateIdempotencyKey();
+        await runtime.offlineStorage.putEntity(
+          "passenger-payment-attempt",
+          order.order_id,
+          { orderId: order.order_id, idempotencyKey },
+        );
+        setPaymentAttemptKey(idempotencyKey);
+      }
       const response = await runtime.apiClient.createPaymentIntent({
         rail: "mpesa_stk",
         purpose: "trip_fare",
@@ -706,42 +922,159 @@ export default function PassengerHubScreen({
         amountMinor: order.fare.total_minor,
         currency: order.fare.currency,
         orderId: order.order_id,
+        idempotencyKey,
       });
+      if (!isTripStkPaymentIntent(response.intent, order.order_id)) {
+        throw new Error("Payment service returned an invalid trip payment intent.");
+      }
       setPaymentIntent(response.intent);
+      setPaymentAttemptKey(response.intent.idempotency_key);
       await runtime.offlineStorage.putEntity(
         "passenger-payment",
         order.order_id,
         response.intent,
       );
-      setFeedback({
-        kind: "notice",
-        message: "Checkout request accepted; waiting for provider confirmation.",
-      });
+      await runtime.offlineStorage.deleteEntity(
+        "passenger-payment-attempt",
+        order.order_id,
+      );
+      setFeedback(
+        hasVerifiedPaymentReceipt(response.intent)
+          ? {
+              kind: "notice",
+              message: "The backend confirmed payment and returned a provider receipt.",
+            }
+          : response.intent.status === "succeeded"
+            ? {
+                kind: "notice",
+                message:
+                  "The backend reports payment succeeded, but no provider receipt was returned. An official receipt is not available.",
+              }
+            : {
+                kind: "notice",
+                message:
+                  "STK request accepted by the backend; waiting for provider confirmation.",
+              },
+      );
     } catch (error) {
       setFeedback({ kind: "error", message: errorMessage(error) });
     } finally {
+      paymentActionInFlight.current = false;
       setBusyAction(null);
     }
   };
 
   const reconcilePayment = async () => {
-    if (!runtime?.apiClient || !paymentIntent || isOffline) return;
+    if (
+      !runtime?.apiClient ||
+      !paymentIntent ||
+      !order ||
+      paymentIntent.status !== "pending_provider" ||
+      isOffline ||
+      paymentActionInFlight.current
+    ) {
+      return;
+    }
+    paymentActionInFlight.current = true;
     setBusyAction("reconcile");
     setFeedback(null);
     try {
       const response = await runtime.apiClient.reconcilePaymentIntent(
         paymentIntent.intent_id,
       );
+      if (!isTripStkPaymentIntent(response.intent, order.order_id)) {
+        throw new Error("Payment service returned an invalid trip payment intent.");
+      }
       setPaymentIntent(response.intent);
       await runtime.offlineStorage.putEntity(
         "passenger-payment",
-        response.intent.order_id ?? response.intent.intent_id,
+        order.order_id,
         response.intent,
       );
     } catch (error) {
       setFeedback({ kind: "error", message: errorMessage(error) });
     } finally {
+      paymentActionInFlight.current = false;
       setBusyAction(null);
+    }
+  };
+
+  const submitPaymentIssue = async () => {
+    if (!runtime?.apiClient || !identity || !order || !paymentIntent) return;
+    if (isOffline) {
+      setFeedback({
+        kind: "notice",
+        message: "The payment issue report was not sent or queued while offline.",
+      });
+      return;
+    }
+    if (paymentActionInFlight.current) return;
+    const description = paymentIssueDescription.trim();
+    if (!description) {
+      setFeedback({
+        kind: "error",
+        message: "Describe the payment issue before submitting the report.",
+      });
+      return;
+    }
+    paymentActionInFlight.current = true;
+    setBusyAction("payment-issue");
+    setFeedback(null);
+    try {
+      const response = await runtime.apiClient.submitComplaint({
+        category: "fare_dispute",
+        severity: "medium",
+        description,
+        orderId: order.order_id,
+        sourceLocale: locale,
+      });
+      if (
+        response.status !== "ok" ||
+        !isSubmittedPaymentComplaint(
+          response.complaint,
+          order.order_id,
+          identity.userId,
+        )
+      ) {
+        throw new Error("The complaint service returned an invalid report.");
+      }
+      setPaymentIssue(response.complaint);
+      setPaymentIssueDescription("");
+      setFeedback({
+        kind: "notice",
+        message: `Payment issue report ${response.complaint.complaint_id} was submitted.`,
+      });
+    } catch (error) {
+      setFeedback({ kind: "error", message: errorMessage(error) });
+    } finally {
+      paymentActionInFlight.current = false;
+      setBusyAction(null);
+    }
+  };
+
+  const readVerifiedReceipt = () => {
+    if (!hasVerifiedPaymentReceipt(paymentIntent)) return;
+    const text = [
+      "M-Pesa payment receipt.",
+      `Amount ${formatMoney(paymentIntent.amount_minor, paymentIntent.currency)}.`,
+      `Provider receipt ${paymentIntent.provider_receipt_number}.`,
+      `Trip reference ${paymentIntent.account_reference}.`,
+    ].join(" ");
+    const started = speakPassengerText(
+      text,
+      speechLanguage(locale),
+      () => undefined,
+      () =>
+        setFeedback({
+          kind: "notice",
+          message: "Speech readout is unavailable; the verified receipt remains visible.",
+        }),
+    );
+    if (!started) {
+      setFeedback({
+        kind: "notice",
+        message: "Speech readout is unavailable here; the verified receipt remains visible.",
+      });
     }
   };
 
@@ -855,6 +1188,171 @@ export default function PassengerHubScreen({
       : quote && quoteMatchesBooking
         ? `Pickup ${booking.pickup.label}; destination ${booking.destination.label}; ${booking.vehicle}; ${formatMoney(quote.fare.total_minor, quote.fare.currency)}.`
         : "Enter pickup and destination to request a server quote.";
+  const browserRecognitionAvailable =
+    Platform.OS === "web" && getVoiceRecognitionConstructor() !== undefined;
+  const safetyReadout =
+    "For an emergency, use the SOS control to request a helpline session when online, or dial USSD *384*88#.";
+  const cancelVoiceRecognition = useCallback(() => {
+    const activeRecognition = voiceRecognition.current;
+    voiceRecognition.current = null;
+    if (!activeRecognition) return;
+    activeRecognition.onresult = null;
+    activeRecognition.onerror = null;
+    activeRecognition.onend = null;
+    activeRecognition.stop();
+  }, []);
+
+  useEffect(() => {
+    if (!isOffline && !lowData) return;
+    cancelVoiceRecognition();
+    setVoiceListening(false);
+    setVoiceStatus(
+      isOffline
+        ? "Offline: microphone recognition stopped. Your editable draft remains local; no voice order was sent. Use USSD *384*88# or SMS."
+        : "Low-data mode: microphone recognition is paused. Type a short place-name draft instead.",
+    );
+  }, [cancelVoiceRecognition, isOffline, lowData]);
+
+  useEffect(
+    () => () => {
+      cancelVoiceRecognition();
+      stopPassengerSpeech();
+    },
+    [cancelVoiceRecognition],
+  );
+
+  const readVoiceScope = (scope: VoiceReadoutScope) => {
+    const text = scope === "summary" ? summary : safetyReadout;
+    setVoiceReadoutScope(scope);
+    setVoiceReadoutText(text);
+    if (!voiceReadoutEnabled) {
+      setVoiceStatus("Readout is off. The selected text remains visible below.");
+      return;
+    }
+    if (Platform.OS !== "web") {
+      setVoiceStatus(
+        "Speech playback is not wired for this native platform. The selected text is available to read below.",
+      );
+      return;
+    }
+    try {
+      const started = speakPassengerText(
+        text,
+        speechLanguage(locale),
+        () => setVoiceStatus("Browser speech readout finished."),
+        () =>
+          setVoiceStatus(
+            "Browser speech readout failed; the text remains visible.",
+          ),
+      );
+      setVoiceStatus(
+        started
+          ? "Browser speech synthesis is reading the visible text; no server action was sent."
+          : "Speech synthesis is unavailable in this browser. The selected text remains visible below.",
+      );
+    } catch (error) {
+      setVoiceStatus(`Browser speech readout failed. ${errorMessage(error)}`);
+    }
+  };
+
+  const startVoiceRecognition = () => {
+    if (isOffline || lowData) {
+      setVoiceStatus(
+        isOffline
+          ? "Offline: recognition is stopped; type a local draft or use USSD *384*88#."
+          : "Low-data mode: recognition is paused; type a local draft instead.",
+      );
+      return;
+    }
+    const Recognition =
+      Platform.OS === "web" ? getVoiceRecognitionConstructor() : undefined;
+    if (!Recognition) {
+      setVoiceStatus(
+        "Microphone speech recognition is unavailable here. Type a place name below; no transcript has been generated.",
+      );
+      return;
+    }
+    const recognition = new Recognition();
+    let receivedResult = false;
+    let recognitionFailed = false;
+    recognition.lang = speechLanguage(locale);
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.onresult = (event) => {
+      const transcript = event.results[0]?.[0]?.transcript?.trim() ?? "";
+      if (!transcript) return;
+      receivedResult = true;
+      setVoiceDraft(transcript);
+      setVoiceDraftSource("browser");
+      setVoiceStatus(
+        "Browser recognition result saved as an unverified draft. Review it before applying; no quote or order was sent.",
+      );
+    };
+    recognition.onerror = (event) => {
+      recognitionFailed = true;
+      setVoiceListening(false);
+      voiceRecognition.current = null;
+      setVoiceStatus(
+        `Browser speech recognition failed (${event.error}). You can type or edit a local draft.`,
+      );
+    };
+    recognition.onend = () => {
+      setVoiceListening(false);
+      if (voiceRecognition.current === recognition) {
+        voiceRecognition.current = null;
+      }
+      if (!receivedResult && !recognitionFailed) {
+        setVoiceStatus(
+          "No browser recognition result was received. Type a place name to continue; no transcript was generated.",
+        );
+      }
+    };
+    try {
+      voiceRecognition.current = recognition;
+      recognition.start();
+      setVoiceListening(true);
+      setVoiceStatus("Listening with browser speech recognition; review any result before applying.");
+    } catch (error) {
+      setVoiceListening(false);
+      voiceRecognition.current = null;
+      setVoiceStatus(`Could not start browser recognition. ${errorMessage(error)}`);
+    }
+  };
+
+  const stopVoiceRecognition = () => {
+    cancelVoiceRecognition();
+    setVoiceListening(false);
+    setVoiceStatus("Recognition stopped. Any returned text remains an unverified draft.");
+  };
+
+  const retakeVoiceDraft = () => {
+    cancelVoiceRecognition();
+    setVoiceListening(false);
+    setVoiceDraft("");
+    setVoiceDraftSource(null);
+    setVoiceStatus("Draft cleared. Start browser recognition or type a place name.");
+  };
+
+  const confirmVoiceDraft = () => {
+    try {
+      const nextBooking = applyReviewedVoiceText(
+        booking,
+        voiceTarget,
+        voiceDraft,
+      );
+      setBooking(nextBooking);
+      setQuote(null);
+      setQuoteKey(null);
+      setQuoteState("idle");
+      setVoiceDraft("");
+      setVoiceDraftSource(null);
+      setVoiceStatus(
+        `${voiceTarget === "pickup" ? "Pickup" : "Destination"} label applied locally. Coordinates were cleared; enter the correct coordinates before requesting a quote. No booking was sent.`,
+      );
+    } catch (error) {
+      setVoiceStatus(errorMessage(error));
+    }
+  };
 
   return (
     <View style={[styles.root, { backgroundColor: colors.screen }]}>
@@ -1172,7 +1670,55 @@ export default function PassengerHubScreen({
                 tone={order.status === "in_trip" ? "teal" : "cyan"}
               />
               <Text style={[styles.caption, { color: colors.muted }]}>
-                {isOffline ? "LAST SAVED" : "AUTO-REFRESH · 5 SEC"}
+                {isOffline
+                  ? "OFFLINE · LAST SAVED"
+                  : identity?.role === "client"
+                    ? `AUTO-REFRESH · ${lowData ? "30" : "5"} SEC`
+                    : "SAVED SNAPSHOT · NOT POLLING"}
+              </Text>
+            </View>
+            <Text style={[styles.caption, { color: colors.muted }]}>
+              Last order response received:{" "}
+              {lastOrderResponseAt === null
+                ? "time unavailable"
+                : formatTimestamp(new Date(lastOrderResponseAt).toISOString())}
+              {orderRefreshFailed ? " · refresh failed; showing last known state" : ""}
+            </Text>
+            <View style={[styles.confirmBox, { borderColor: colors.border }]}>
+              <Text style={[styles.label, { color: colors.text }]}>
+                ORDER LIFECYCLE · SERVER STATUS
+              </Text>
+              {getPassengerOrderProgress(order.status).terminalLabel ? (
+                <Text style={[styles.body, { color: colors.amber }]}>
+                  {getPassengerOrderProgress(order.status).terminalLabel}
+                </Text>
+              ) : (
+                getPassengerOrderProgress(order.status).steps.map((step) => (
+                  <Text
+                    key={step.label}
+                    style={[
+                      styles.caption,
+                      {
+                        color:
+                          step.state === "current"
+                            ? colors.cyan
+                            : step.state === "reached"
+                              ? colors.teal
+                              : colors.muted,
+                      },
+                    ]}
+                  >
+                    {step.state === "current"
+                      ? "●"
+                      : step.state === "reached"
+                        ? "✓"
+                        : "○"}{" "}
+                    {step.label}
+                  </Text>
+                ))
+              )}
+              <Text style={[styles.caption, { color: colors.muted }]}>
+                The API provides the current status only; per-event history and timestamps are unavailable.
               </Text>
             </View>
             <RouteSketch
@@ -1206,7 +1752,10 @@ export default function PassengerHubScreen({
                 ]}
               >
                 <Text style={[styles.label, { color: colors.teal }]}>
-                  PICKUP ETA · {eta?.status?.toUpperCase() ?? "LOADING"}
+                  PICKUP ETA ·{" "}
+                  {etaRefreshFailed
+                    ? "LAST KNOWN · REFRESH FAILED"
+                    : eta?.status?.toUpperCase() ?? "WAITING"}
                 </Text>
                 <Text style={[styles.metricValue, { color: colors.text }]}>
                   {eta?.pickup_eta.pickup_eta_seconds == null
@@ -1218,6 +1767,18 @@ export default function PassengerHubScreen({
                 <Text style={[styles.caption, { color: colors.muted }]}>
                   {eta?.sms_summary ?? "Waiting for telemetry-backed pickup estimate."}
                 </Text>
+                <Text style={[styles.caption, { color: colors.muted }]}>
+                  ETA response received:{" "}
+                  {lastEtaResponseAt === null
+                    ? "not yet received"
+                    : formatTimestamp(new Date(lastEtaResponseAt).toISOString())}
+                  {isOffline || identity?.role !== "client"
+                    ? " · saved snapshot"
+                    : ""}
+                </Text>
+                <Text style={[styles.caption, { color: colors.muted }]}>
+                  No live map or driver-position stream is shown.
+                </Text>
               </View>
             ) : null}
             <View style={styles.presetRow}>
@@ -1225,10 +1786,15 @@ export default function PassengerHubScreen({
                 label={busyAction === "refresh" ? "REFRESHING…" : "REFRESH NOW"}
                 onPress={() => void refreshOrder()}
                 colors={colors}
-                disabled={busyAction !== null || isOffline}
+                disabled={
+                  busyAction !== null ||
+                  isOffline ||
+                  identity?.role !== "client" ||
+                  !runtime?.apiClient
+                }
               />
-              {identity?.role === "client" &&
-              !["in_trip", "completed", "settled", "cancelled", "expired", "reversed"].includes(order.status) ? (
+              {              identity?.role === "client" &&
+              canCancelPassengerOrder(order.status) ? (
                 <ActionButton
                   label="CANCEL RIDE"
                   onPress={() => setConfirmCancel(true)}
@@ -1273,14 +1839,31 @@ export default function PassengerHubScreen({
         ) : null}
 
         {order?.status === "completed" || order?.status === "settled" ? (
-          <Card title="Payment & receipt" eyebrow="NO CASH CHECKOUT API" colors={colors}>
+          <Card
+            title="M-Pesa payment & receipt"
+            eyebrow="SERVER-CONFIRMED STK CHECKOUT"
+            colors={colors}
+          >
+            <MetricRow
+              label="Trip fare"
+              value={formatMoney(order.fare.total_minor, order.fare.currency)}
+              colors={colors}
+            />
+            <Text style={[styles.caption, { color: colors.amber }]}>
+              STK requests use the backend-configured Daraja environment. This screen cannot tell whether it is sandbox or production; confirm the environment before sending. A prompt request is not proof of payment.
+            </Text>
             {paymentIntent ? (
               <>
                 <Pill
-                  label={`M-PESA · ${paymentIntent.status.toUpperCase()}`}
+                  label={
+                    paymentIntent.status === "succeeded" &&
+                    !hasVerifiedPaymentReceipt(paymentIntent)
+                      ? "M-PESA · SUCCEEDED, RECEIPT MISSING"
+                      : `M-PESA · ${paymentIntent.status.toUpperCase()}`
+                  }
                   colors={colors}
                   tone={
-                    paymentIntent.status === "succeeded"
+                    hasVerifiedPaymentReceipt(paymentIntent)
                       ? "teal"
                       : paymentIntent.status === "failed"
                         ? "red"
@@ -1288,27 +1871,91 @@ export default function PassengerHubScreen({
                   }
                 />
                 <MetricRow
-                  label="Amount"
-                  value={formatMoney(paymentIntent.amount_minor, paymentIntent.currency)}
+                  label="Payer"
+                  value={maskPhoneNumber(paymentIntent.payer_phone_e164)}
                   colors={colors}
                 />
                 <MetricRow
-                  label="Receipt"
-                  value={paymentIntent.provider_receipt_number ?? "Awaiting provider receipt"}
+                  label="Status"
+                  value={paymentIntent.status.replace(/_/g, " ")}
                   colors={colors}
                 />
                 <MetricRow
-                  label="Reference"
+                  label="Trip reference"
                   value={paymentIntent.account_reference}
                   colors={colors}
                 />
-                {["initiated", "pending_provider", "failed", "timed_out"].includes(
-                  paymentIntent.status,
-                ) ? (
+                {paymentIntent.status === "pending_provider" &&
+                paymentIntent.checkout_request_id ? (
+                  <MetricRow
+                    label="Provider checkout"
+                    value={paymentIntent.checkout_request_id}
+                    colors={colors}
+                  />
+                ) : null}
+                {hasVerifiedPaymentReceipt(paymentIntent) ? (
+                  <View
+                    style={[
+                      styles.quoteBox,
+                      {
+                        borderColor: colors.teal,
+                        backgroundColor: colors.tealSoft,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.label, { color: colors.teal }]}>
+                      SERVER-VERIFIED M-PESA RECEIPT
+                    </Text>
+                    <MetricRow
+                      label="Provider receipt"
+                      value={paymentIntent.provider_receipt_number}
+                      colors={colors}
+                    />
+                    <MetricRow
+                      label="Amount"
+                      value={formatMoney(
+                        paymentIntent.amount_minor,
+                        paymentIntent.currency,
+                      )}
+                      colors={colors}
+                    />
+                    <MetricRow
+                      label="Trip reference"
+                      value={paymentIntent.account_reference}
+                      colors={colors}
+                    />
+                    <MetricRow
+                      label="Confirmed"
+                      value={formatTimestamp(paymentIntent.updated_at)}
+                      colors={colors}
+                    />
+                    <ActionButton
+                      label="READ VERIFIED RECEIPT"
+                      onPress={readVerifiedReceipt}
+                      colors={colors}
+                    />
+                  </View>
+                ) : paymentIntent.status === "succeeded" ? (
+                  <Text style={[styles.caption, { color: colors.amber }]}>
+                    The backend reports payment succeeded, but no provider receipt number was returned. No official receipt is shown.
+                  </Text>
+                ) : isAwaitingPaymentConfirmation(paymentIntent) ? (
+                  <Text style={[styles.caption, { color: colors.amber }]}>
+                    {paymentIntent.status === "pending_provider"
+                      ? "The provider accepted the STK request. Waiting for callback or status confirmation."
+                      : "The backend created the payment intent. Provider completion is not confirmed yet."}
+                  </Text>
+                ) : (
+                  <Text style={[styles.caption, { color: colors.red }]}>
+                    {paymentIntent.result_desc ??
+                      "This payment intent is terminal; no payment success is being shown."}
+                  </Text>
+                )}
+                {paymentIntent.status === "pending_provider" ? (
                   <ActionButton
                     label={
                       busyAction === "reconcile"
-                        ? "RECONCILING…"
+                        ? "CHECKING PROVIDER STATUS…"
                         : "RECONCILE M-PESA STATUS"
                     }
                     onPress={() => void reconcilePayment()}
@@ -1316,77 +1963,343 @@ export default function PassengerHubScreen({
                     disabled={isOffline || busyAction !== null}
                   />
                 ) : null}
+                {order.status === "completed" &&
+                canStartNewPaymentAttempt(paymentIntent) ? (
+                  <>
+                    <TextInput
+                      accessibilityLabel="M-Pesa payer phone in E.164 format"
+                      value={paymentPhone}
+                      onChangeText={setPaymentPhone}
+                      placeholder="+2547…"
+                      placeholderTextColor={colors.muted}
+                      keyboardType="phone-pad"
+                      style={[
+                        styles.input,
+                        {
+                          backgroundColor: colors.input,
+                          borderColor: colors.border,
+                          color: colors.text,
+                        },
+                      ]}
+                    />
+                    {paymentAttemptKey &&
+                    paymentAttemptKey !== paymentIntent.idempotency_key ? (
+                      <Text style={[styles.caption, { color: colors.amber }]}>
+                        A new request may already have reached the backend. Retry with the same phone number to reuse its saved idempotency key.
+                      </Text>
+                    ) : (
+                      <Text style={[styles.caption, { color: colors.amber }]}>
+                        The server reports this intent is terminal. A new STK request may create another payment attempt.
+                      </Text>
+                    )}
+                    <ActionButton
+                      label={
+                        busyAction === "payment"
+                          ? "SENDING STK REQUEST…"
+                          : paymentAttemptKey &&
+                              paymentAttemptKey !== paymentIntent.idempotency_key
+                            ? "RETRY SAME STK REQUEST"
+                            : "START NEW STK ATTEMPT"
+                      }
+                      onPress={() => void startStkCheckout(true)}
+                      colors={colors}
+                      tone="red"
+                      disabled={isOffline || busyAction !== null}
+                    />
+                  </>
+                ) : null}
+                {paymentIssue ? (
+                  <View
+                    style={[
+                      styles.quoteBox,
+                      {
+                        borderColor: colors.teal,
+                        backgroundColor: colors.tealSoft,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.label, { color: colors.teal }]}>
+                      PAYMENT ISSUE REPORT SUBMITTED
+                    </Text>
+                    <MetricRow
+                      label="Report reference"
+                      value={paymentIssue.complaint_id}
+                      colors={colors}
+                    />
+                    <MetricRow
+                      label="Status"
+                      value={paymentIssue.status.replace(/_/g, " ")}
+                      colors={colors}
+                    />
+                  </View>
+                ) : (
+                  <View style={styles.actionStack}>
+                    <Text style={[styles.caption, { color: colors.muted }]}>
+                      Report a payment concern to the helpline. This submits a fare-dispute report; it does not reverse or refund a payment.
+                    </Text>
+                    <TextInput
+                      accessibilityLabel="Describe the payment issue"
+                      value={paymentIssueDescription}
+                      onChangeText={setPaymentIssueDescription}
+                      placeholder="Describe what happened"
+                      placeholderTextColor={colors.muted}
+                      multiline
+                      maxLength={2000}
+                      style={[
+                        styles.input,
+                        styles.voiceDraftInput,
+                        {
+                          backgroundColor: colors.input,
+                          borderColor: colors.border,
+                          color: colors.text,
+                        },
+                      ]}
+                    />
+                    <ActionButton
+                      label={
+                        busyAction === "payment-issue"
+                          ? "SUBMITTING REPORT…"
+                          : "REPORT PAYMENT ISSUE"
+                      }
+                      onPress={() => void submitPaymentIssue()}
+                      colors={colors}
+                      disabled={isOffline || busyAction !== null}
+                    />
+                    {isOffline ? (
+                      <Text style={[styles.caption, { color: colors.amber }]}>
+                        This report was not queued offline. Use USSD *384*88# for helpline assistance.
+                      </Text>
+                    ) : null}
+                  </View>
+                )}
               </>
             ) : (
               <>
-                <Text style={[styles.body, { color: colors.muted }]}>
-                  M-Pesa STK is live-wired. Cash is a driver handoff, not an online checkout; no cash payment request is sent here.
-                </Text>
-                {isOffline ? (
-                  <Text style={[styles.caption, { color: colors.amber }]}>
-                    Offline checkout is not queued. Reconnect before sending a provider request.
+                {order.status === "settled" ? (
+                  <Text style={[styles.body, { color: colors.muted }]}>
+                    The server marks this trip settled. No additional M-Pesa checkout is offered.
                   </Text>
-                ) : null}
-                <TextInput
-                  accessibilityLabel="M-Pesa payer phone in E.164 format"
-                  value={paymentPhone}
-                  onChangeText={setPaymentPhone}
-                  placeholder="+2547…"
-                  placeholderTextColor={colors.muted}
-                  keyboardType="phone-pad"
-                  style={[
-                    styles.input,
-                    {
-                      backgroundColor: colors.input,
-                      borderColor: colors.border,
-                      color: colors.text,
-                    },
-                  ]}
-                />
-                <ActionButton
-                  label={
-                    busyAction === "payment"
-                      ? "SENDING STK REQUEST…"
-                      : `SEND M-PESA STK · ${formatMoney(order.fare.total_minor, order.fare.currency)}`
-                  }
-                  onPress={() => void startStkCheckout()}
-                  colors={colors}
-                  tone="red"
-                  disabled={isOffline || busyAction !== null}
-                />
+                ) : (
+                  <>
+                    <Text style={[styles.body, { color: colors.muted }]}>
+                      An online M-Pesa STK request is available for this completed trip. Cash is a driver handoff, not an online checkout; no cash payment request is sent here.
+                    </Text>
+                    {isOffline ? (
+                      <Text style={[styles.caption, { color: colors.amber }]}>
+                        Offline checkout is not queued. Reconnect before sending a provider request.
+                      </Text>
+                    ) : null}
+                    {paymentAttemptKey ? (
+                      <Text style={[styles.caption, { color: colors.amber }]}>
+                        A prior send may have reached the backend. Retrying with the same phone number reuses its saved idempotency key.
+                      </Text>
+                    ) : null}
+                    <TextInput
+                      accessibilityLabel="M-Pesa payer phone in E.164 format"
+                      value={paymentPhone}
+                      onChangeText={setPaymentPhone}
+                      placeholder="+2547…"
+                      placeholderTextColor={colors.muted}
+                      keyboardType="phone-pad"
+                      style={[
+                        styles.input,
+                        {
+                          backgroundColor: colors.input,
+                          borderColor: colors.border,
+                          color: colors.text,
+                        },
+                      ]}
+                    />
+                    <ActionButton
+                      label={
+                        busyAction === "payment"
+                          ? "SENDING STK REQUEST…"
+                          : paymentAttemptKey
+                            ? "RETRY SAME STK REQUEST"
+                            : `SEND M-PESA STK · ${formatMoney(order.fare.total_minor, order.fare.currency)}`
+                      }
+                      onPress={() => void startStkCheckout()}
+                      colors={colors}
+                      tone="red"
+                      disabled={isOffline || busyAction !== null}
+                    />
+                  </>
+                )}
               </>
             )}
           </Card>
         ) : null}
 
-        <Card title="Audio / voice assist" eyebrow="REVIEW BEFORE APPLYING" colors={colors}>
-          <ActionButton
-            label={summaryVisible ? "HIDE TRIP SUMMARY" : "SHOW TRIP SUMMARY"}
-            onPress={() => setSummaryVisible((visible) => !visible)}
-            colors={colors}
-            tone="cyan"
-          />
-          {summaryVisible ? (
-            <View
-              style={[
-                styles.summaryBox,
-                { backgroundColor: colors.input, borderColor: colors.border },
-              ]}
-            >
-              <Text style={[styles.label, { color: colors.cyan }]}>
-                READABLE SUMMARY
-              </Text>
-              <Text
-                accessibilityLiveRegion="polite"
-                style={[styles.body, { color: colors.text }]}
-              >
-                {summary}
-              </Text>
-            </View>
-          ) : null}
-          <Text style={[styles.caption, { color: colors.muted }]}>
-            Voice recording, speech playback, and attachment upload are not implemented in this slice. No simulated transcript is applied to your route. Use the visible route fields or USSD *384*88#.
+        <Card
+          title="Audio & voice assist"
+          eyebrow="SPEECH · REVIEW · CONFIRM"
+          colors={colors}
+        >
+          <Text style={[styles.body, { color: colors.muted }]}>
+            Readouts use browser speech synthesis when available. Dictation uses
+            browser speech recognition when available; every result remains a
+            draft until you review and apply it.
           </Text>
+          <View style={styles.presetRow}>
+            <ActionButton
+              label={`VOICE READOUT ${voiceReadoutEnabled ? "ON" : "OFF"}`}
+              onPress={() => {
+                const nextEnabled = !voiceReadoutEnabled;
+                setVoiceReadoutEnabled(nextEnabled);
+                if (!nextEnabled) {
+                  stopPassengerSpeech();
+                  setVoiceStatus("Voice readout off. Visible text remains available.");
+                }
+              }}
+              colors={colors}
+              tone={voiceReadoutEnabled ? "cyan" : undefined}
+            />
+            <ActionButton
+              label="READ TRIP SUMMARY"
+              onPress={() => readVoiceScope("summary")}
+              colors={colors}
+              disabled={!voiceReadoutEnabled}
+            />
+            <ActionButton
+              label="READ SOS FALLBACK"
+              onPress={() => readVoiceScope("safety")}
+              colors={colors}
+              tone="red"
+              disabled={!voiceReadoutEnabled}
+            />
+          </View>
+          <View
+            style={[
+              styles.summaryBox,
+              { backgroundColor: colors.input, borderColor: colors.border },
+            ]}
+          >
+            <Text style={[styles.label, { color: colors.cyan }]}>
+              VISIBLE READOUT · {voiceReadoutScope === "summary" ? "TRIP" : "SAFETY"}
+            </Text>
+            <Text
+              accessibilityLiveRegion="polite"
+              style={[styles.body, { color: colors.text }]}
+            >
+              {voiceReadoutText ||
+                (voiceReadoutScope === "summary" ? summary : safetyReadout)}
+            </Text>
+          </View>
+          <Text style={[styles.caption, { color: colors.muted }]}>
+            {Platform.OS === "web"
+              ? "Speech playback and microphone recognition depend on browser support. Android speech playback/recognition is not wired; use the visible text and manual draft."
+              : "Speech playback and microphone recognition are not wired on this native platform. Use the visible text and manual draft."}
+          </Text>
+
+          <Text style={[styles.label, { color: colors.text }]}>
+            DICTATION TARGET
+          </Text>
+          <View style={styles.presetRow}>
+            <ActionButton
+              label="PICKUP"
+              onPress={() => setVoiceTarget("pickup")}
+              colors={colors}
+              tone={voiceTarget === "pickup" ? "cyan" : undefined}
+              disabled={voiceListening || Boolean(voiceDraft.trim())}
+            />
+            <ActionButton
+              label="DESTINATION"
+              onPress={() => setVoiceTarget("destination")}
+              colors={colors}
+              tone={voiceTarget === "destination" ? "cyan" : undefined}
+              disabled={voiceListening || Boolean(voiceDraft.trim())}
+            />
+          </View>
+          <ActionButton
+            label={
+              voiceListening
+                ? "STOP LISTENING"
+                : isOffline
+                  ? "OFFLINE · RECOGNITION STOPPED"
+                  : lowData
+                    ? "LOW DATA · TYPE A DRAFT"
+                    : browserRecognitionAvailable
+                      ? `SPEAK ${voiceTarget.toUpperCase()}`
+                      : "MIC RECOGNITION UNAVAILABLE"
+            }
+            onPress={
+              voiceListening ? stopVoiceRecognition : startVoiceRecognition
+            }
+            colors={colors}
+            tone="red"
+            disabled={
+              !voiceListening &&
+              (isOffline || lowData || !browserRecognitionAvailable)
+            }
+          />
+          <Text style={[styles.caption, { color: colors.muted }]}>
+            Browser recognition sends no audio through KONA and may use the
+            browser/device speech provider. Offline mode stops recognition;
+            drafts stay local.
+          </Text>
+          <Text style={[styles.label, { color: colors.text }]}>
+            TRANSCRIPT DRAFT · NOT YET APPLIED
+            {voiceDraftSource
+              ? ` · ${voiceDraftSource === "browser" ? "BROWSER RESULT" : "MANUAL TEXT"}`
+              : ""}
+          </Text>
+          <TextInput
+            accessibilityLabel="Editable pickup or destination transcript draft"
+            value={voiceDraft}
+            onChangeText={(text) => {
+              setVoiceDraft(text);
+              setVoiceDraftSource(text.trim() ? "manual" : null);
+              setVoiceStatus(
+                text.trim()
+                  ? "Manual text draft. It was not recorded or server-transcribed."
+                  : "No transcript yet. Use browser speech recognition when available or type a place name.",
+              );
+            }}
+            placeholder="Type a place name, or use browser recognition when available"
+            placeholderTextColor={colors.muted}
+            multiline
+            textAlignVertical="top"
+            style={[
+              styles.input,
+              styles.voiceDraftInput,
+              {
+                backgroundColor: colors.input,
+                borderColor: colors.border,
+                color: colors.text,
+              },
+            ]}
+          />
+          <Text style={[styles.caption, { color: colors.amber }]}>
+            {voiceStatus}
+          </Text>
+          <View style={styles.presetRow}>
+            <ActionButton
+              label="CONFIRM REVIEWED LABEL"
+              onPress={confirmVoiceDraft}
+              colors={colors}
+              tone="teal"
+              disabled={!voiceDraft.trim()}
+            />
+            <ActionButton
+              label="RETAKE / CLEAR DRAFT"
+              onPress={retakeVoiceDraft}
+              colors={colors}
+            />
+          </View>
+          <Text style={[styles.caption, { color: colors.muted }]}>
+            Applying changes the selected route label locally and clears its
+            coordinates. Re-enter verified coordinates before requesting a
+            quote. No transcript is sent to the server and no quote/order is
+            triggered. POST /api/v1/speech/transcribe is not called because
+            audio capture/upload and an opaque attachment reference are not
+            wired in this client.
+          </Text>
+          {isOffline ? (
+            <Text style={[styles.caption, { color: colors.amber }]}>
+              Offline: recognition is stopped; the current text remains an
+              editable local draft. For service use USSD *384*88# or SMS.
+            </Text>
+          ) : null}
         </Card>
 
         {feedback ? (
@@ -1881,6 +2794,18 @@ function isCachedOwnedOrder(
   );
 }
 
+function isCachedPickupEta(
+  value: unknown,
+  ownerId: string,
+): value is CachedPickupEta {
+  return (
+    isRecord(value) &&
+    value.ownerId === ownerId &&
+    isFiniteNumber(value.lastResponseReceivedAt) &&
+    isPickupEtaResponse(value.eta)
+  );
+}
+
 function isCachedQuote(value: unknown): value is {
   status: "ok";
   quote: PassengerQuote;
@@ -1921,51 +2846,6 @@ function isCachedQuote(value: unknown): value is {
   );
 }
 
-function isPaymentIntent(value: unknown): value is PaymentIntent {
-  return (
-    isRecord(value) &&
-    typeof value.intent_id === "string" &&
-    typeof value.idempotency_key === "string" &&
-    ["trip_fare", "mileage_topup", "wallet_topup", "enterprise_topup"].includes(
-      String(value.purpose),
-    ) &&
-    ["mpesa_stk", "mpesa_c2b"].includes(String(value.payment_method)) &&
-    typeof value.payer_id === "string" &&
-    ["guest", "client", "driver", "admin", "operator"].includes(
-      String(value.payer_role),
-    ) &&
-    (typeof value.payer_phone_e164 === "string" ||
-      value.payer_phone_e164 === null) &&
-    (typeof value.order_id === "string" || value.order_id === null) &&
-    isFiniteNumber(value.amount_minor) &&
-    typeof value.currency === "string" &&
-    typeof value.provider === "string" &&
-    (typeof value.checkout_request_id === "string" ||
-      value.checkout_request_id === null) &&
-    (typeof value.merchant_request_id === "string" ||
-      value.merchant_request_id === null) &&
-    (typeof value.provider_receipt_number === "string" ||
-      value.provider_receipt_number === null) &&
-    typeof value.account_reference === "string" &&
-    [
-      "initiated",
-      "pending_provider",
-      "succeeded",
-      "failed",
-      "cancelled",
-      "expired",
-      "refunded",
-    ].includes(String(value.status)) &&
-    (typeof value.result_code === "string" ||
-      typeof value.result_code === "number" ||
-      value.result_code === null) &&
-    (typeof value.result_desc === "string" || value.result_desc === null) &&
-    isRecord(value.metadata) &&
-    typeof value.created_at === "string" &&
-    typeof value.updated_at === "string"
-  );
-}
-
 function isLanguageCatalog(
   value: unknown,
 ): value is { status: "ok"; languages: LanguageMetadata[] } {
@@ -2000,10 +2880,12 @@ async function cacheOwnedOrder(
   runtime: KonaRuntime,
   ownerId: string,
   order: PassengerOrder,
+  lastResponseReceivedAt = Date.now(),
 ): Promise<void> {
   await runtime.offlineStorage.putEntity("passenger-order", "active", {
     ownerId,
     order,
+    lastResponseReceivedAt,
   } satisfies CachedOwnedOrder);
 }
 
@@ -2046,6 +2928,13 @@ function formatMoney(minor: number, currency: string): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
+}
+
+function maskPhoneNumber(phone: string | null): string {
+  if (!phone) return "Not provided";
+  const prefix = phone.startsWith("+") ? phone.slice(0, 4) : "";
+  const visibleSuffix = phone.slice(-4);
+  return `${prefix}${"*".repeat(Math.max(0, phone.length - prefix.length - visibleSuffix.length))}${visibleSuffix}`;
 }
 
 function formatDistance(meters: number): string {
@@ -2146,6 +3035,7 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     fontSize: 14,
   },
+  voiceDraftInput: { minHeight: 88 },
   coordinateRow: { flexDirection: "row", gap: 8 },
   coordinateInput: { flex: 1, minWidth: 0 },
   routeSketch: {

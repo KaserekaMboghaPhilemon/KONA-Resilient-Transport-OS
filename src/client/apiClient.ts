@@ -8,10 +8,13 @@ import {
 import type { SessionManager } from './sessionManager';
 import type {
   AuthIdentity,
+  ComplaintCategory,
+  ComplaintSeverity,
   GuestSession,
   HelplineSession,
   PaymentCheckoutRequest,
   PaymentIntent,
+  PlatformComplaint,
   PassengerBookingRequest,
   PassengerOrder,
   PassengerOrderRequestEnvelope,
@@ -283,6 +286,22 @@ export class ApiClient {
       ...(input.orderId ? { order_id: input.orderId } : {}),
       ...(input.locale ? { locale: input.locale } : {}),
       urgency: 'sos',
+    });
+  }
+
+  async submitComplaint(input: {
+    category: ComplaintCategory;
+    description: string;
+    orderId?: string;
+    severity?: ComplaintSeverity;
+    sourceLocale?: string;
+  }): Promise<{ status: 'ok'; complaint: PlatformComplaint }> {
+    return this.post(endpoints.helpline.complaints, {
+      category: input.category,
+      description: input.description,
+      ...(input.orderId ? { order_id: input.orderId } : {}),
+      ...(input.severity ? { severity: input.severity } : {}),
+      ...(input.sourceLocale ? { source_locale: input.sourceLocale } : {}),
     });
   }
 

@@ -6,6 +6,7 @@ import type {
   PassengerOrderMode,
   PassengerOrderStatus,
   PassengerTerrain,
+  PickupEtaResponse,
 } from "../../client/types";
 
 export type PassengerHubVehicle =
@@ -66,6 +67,18 @@ const ORDER_STATUSES: readonly PassengerOrderStatus[] = [
   "expired",
   "reversed",
 ];
+const ORDER_LIFECYCLE_STEPS = [
+  { status: "pending_payment", label: "Payment pending" },
+  { status: "escrow_locked", label: "Payment secured" },
+  { status: "awaiting_driver", label: "Awaiting driver" },
+  { status: "assigned", label: "Driver assigned" },
+  { status: "en_route_pickup", label: "Driver en route" },
+  { status: "in_trip", label: "Journey in progress" },
+  { status: "completed", label: "Trip completed" },
+] as const satisfies readonly {
+  status: PassengerOrderStatus;
+  label: string;
+}[];
 
 const VEHICLE_TIERS = Object.values(VEHICLE_TIER);
 const TERRAIN_TYPES = Object.values(TERRAIN);
@@ -122,6 +135,77 @@ export function isActivePassengerOrder(order: PassengerOrder): boolean {
     order.status === "cancelled" ||
     order.status === "expired" ||
     order.status === "reversed"
+  );
+}
+
+export function canCancelPassengerOrder(status: PassengerOrderStatus): boolean {
+  return ![
+    "in_trip",
+    "completed",
+    "settled",
+    "cancelled",
+    "expired",
+    "reversed",
+  ].includes(status);
+}
+
+export function getPassengerOrderProgress(status: PassengerOrderStatus): {
+  terminalLabel: string | null;
+  steps: { label: string; state: "reached" | "current" | "next" }[];
+} {
+  if (status === "cancelled" || status === "expired" || status === "reversed") {
+    return {
+      terminalLabel: `Order ${status}`,
+      steps: [],
+    };
+  }
+  const progressStatus = status === "settled" ? "completed" : status;
+  const currentIndex = ORDER_LIFECYCLE_STEPS.findIndex(
+    (step) => step.status === progressStatus,
+  );
+  return {
+    terminalLabel: null,
+    steps: ORDER_LIFECYCLE_STEPS.map((step, index) => ({
+      label: step.label,
+      state:
+        index < currentIndex
+          ? "reached"
+          : index === currentIndex
+            ? "current"
+            : "next",
+    })),
+  };
+}
+
+export function isPickupEtaResponse(value: unknown): value is PickupEtaResponse {
+  if (!isRecord(value) || !isRecord(value.pickup_eta)) return false;
+  const pickupEta = value.pickup_eta;
+  return (
+    (value.status === "ok" ||
+      value.status === "stale" ||
+      value.status === "unavailable") &&
+    (pickupEta.vehicle_tier === null ||
+      (typeof pickupEta.vehicle_tier === "string" &&
+        [
+          "Boda-Boda",
+          "Small Car-Taxi",
+          "Minibus/Bus",
+          "Cargo-Lorry",
+        ].includes(pickupEta.vehicle_tier))) &&
+    (pickupEta.terrain_type === null ||
+      (typeof pickupEta.terrain_type === "string" &&
+        ["Paved", "Gravel", "Mud Track"].includes(pickupEta.terrain_type))) &&
+    (pickupEta.terrain_factor === null ||
+      isFiniteNumber(pickupEta.terrain_factor)) &&
+    (pickupEta.pickup_distance_meters === null ||
+      isFiniteNumber(pickupEta.pickup_distance_meters)) &&
+    (pickupEta.pickup_eta_seconds === null ||
+      isFiniteNumber(pickupEta.pickup_eta_seconds)) &&
+    typeof pickupEta.is_stale === "boolean" &&
+    typeof pickupEta.ble_homing_active === "boolean" &&
+    typeof value.sms_summary === "string" &&
+    typeof value.base45_summary === "string" &&
+    typeof value.ussd_summary === "string"
   );
 }
 

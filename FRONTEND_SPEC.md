@@ -105,9 +105,9 @@ Accepted telemetry timestamps: after 2000-01-01 and no more than 5-minute reques
 
 | Method & exact path | Auth | Request / constraints | Exact response / statuses | Frontend view & interaction |
 |---|---|---|---|---|
-| `POST /api/v1/payments/checkout/stk` | client/driver/guest/admin/operator; `Idempotency-Key` | `{purpose[trip_fare,mileage_topup,wallet_topup,enterprise_topup],payer_phone_e164 E164,amount_minor positive safe integer,order_id?:UUID,currency?:non-empty default KES}` | `201 {status:"ok",intent}`; 400/401/403/409/500 | Checkout modal: rail M-Pesa STK, amount/phone/purpose/order, loading/submitting/awaiting/secured/failed/offline. Persist key and intent. Do not offer unverified Airtel/MTN/Card/Flutterwave/Paystack rails. |
-| `GET /api/v1/payments/intents/:intentId` | owner/admin/operator | UUID path | `200 {status:"ok",intent}`; 400/401/403/404 | Intent status/receipt card; poll 5 seconds when pending. Render status, amount/currency, phone, account reference, checkout/provider IDs, receipt, result code/description/dates. |
-| `POST /api/v1/payments/intents/:intentId/reconcile` | owner/admin/operator | No body | `200 {status:"ok",intent}` | Reconcile button and automatic fallback after provider timeout. States awaiting/timed-out/secured/failed. |
+| `POST /api/v1/payments/checkout/stk` | client/driver/guest/admin/operator; `Idempotency-Key` | `{purpose[trip_fare,mileage_topup,wallet_topup,enterprise_topup],payer_phone_e164 E164,amount_minor positive safe integer,order_id?:UUID,currency?:non-empty default KES}` | `201 {status:"ok",intent}`; 400/401/403/409/500 | Passenger Hub completed-trip payment card: M-Pesa STK, fare, E.164 phone, loading/awaiting/terminal/offline. Persist and reuse the exact attempt key after uncertain responses; a deliberate new attempt gets a new key only after a terminal intent. Do not offer unverified Airtel/MTN/Card/Flutterwave/Paystack rails. |
+| `GET /api/v1/payments/intents/:intentId` | owner/admin/operator | UUID path | `200 {status:"ok",intent}`; 400/401/403/404 | Intent status card; poll every 5 seconds while initiated/pending. Show an official receipt only when the server reports `succeeded` and includes a non-empty provider receipt number. |
+| `POST /api/v1/payments/intents/:intentId/reconcile` | owner/admin/operator | No body | `200 {status:"ok",intent}` | Manual reconciliation while `pending_provider`; do not present request acceptance or an STK prompt as payment success. |
 | `POST /api/v1/payments/intents/:intentId/refund` | admin/operator | No body | `200 {status:"ok",intent}` | Admin refund action/confirmation, status change to `refunded`, audit reason/metadata UI. Idempotency `[AUDIT_DEPENDENCY]`. |
 | `POST /api/v1/payments/payouts/b2c` | driver owner/admin/operator; `Idempotency-Key` | `{phone_e164,amount_minor positive,driver_id?:UUID admin/operator only,command_id?:BusinessPayment/SalaryPayment/PromotionPayment,currency?:string,remarks?:string,occasion?:string}` | `201 {status:"ok",payout}`; 400/401/403/409/500 | Driver earnings payout form or admin payout console. Render statuses `initiated/pending_provider/succeeded/failed/timed_out/reversed`. |
 | `GET /api/v1/payments/payouts/:payoutId` | driver owner/admin/operator | UUID path | `200 {status:"ok",payout}` | Payout detail/status/receipt/error. Poll pending. |
@@ -226,13 +226,15 @@ Backend tables/migrations support auth refresh families, device ledger sequences
    - Passenger quote UI requires a coordinate resolver. `FrontendStagePreview` only exposes live quote/order when a resolver and session exist.
    - Guest preview does not persist guest sessions, guest ETA or guest order ownership.
    - Guest booking UI currently blocks persisted booking and should display a sign-in/account conversion call-to-action rather than a confirmed/assumed client result.
-   - Active order polling exists only for `client`; ETA, H3 telemetry and pickup cues are not bound to `/telemetry/pickup-eta/:tripId`.
-   - Cancel online is bound; offline cancel/queued cancellation is missing.
+   - Active client orders now poll `GET /passenger/orders/:orderId`; the current order status is highlighted in a lifecycle overview. The API does not expose a status-event history, so per-event timestamps are not shown.
+   - Pickup ETA is fetched from `/telemetry/pickup-eta/:tripId` (the current backend resolves this identifier against `order_id`) while an assigned/en-route driver exists. Last response-received times are cached locally; stale, failed-refresh, and offline snapshots are labeled. No moving map or driver location stream is fabricated.
+   - Online cancellation is server-confirmed and guarded against duplicate requests; a backend `409` leaves the last server status unchanged. Offline cancellation is unavailable and is not queued.
 
 2. **Audio/Voice Assist on Passenger**
-   - `PassengerHubScreen` contains voice assist helpers and passenger audio copy, but the preview has no complete backend translation/voice-notes binding.
-   - Missing: `/i18n/translate` calls for dynamic copy, language-aware speech synthesis, voice recognition locale mapping, voice-note capture/upload/attachment refs, and communication voice-note send/receive.
-   - Voice-note MIME, duration and attachment_ref must be validated end-to-end; offline voice-note queue and replay are absent.
+   - `PassengerHubScreen` provides browser speech-synthesis readouts and browser speech recognition when those APIs are available. Recognition results remain editable drafts and require explicit confirmation; applying a route label clears its coordinates and never triggers a quote or order. Manual text entry remains available on native platforms.
+   - Browser recognition is disabled offline and in low-data mode. Native microphone capture, native speech synthesis/recognition, and communication voice-note send/receive are not wired.
+   - `POST /speech/transcribe` and the `ApiClient.transcribeSpeech` method exist, but the passenger screen does not call them because there is no audio capture/upload adapter to provide a valid opaque attachment reference. Voice-note MIME, duration and attachment_ref validation, upload, and offline voice-note queue/replay remain unimplemented.
+   - `/i18n/translate` calls for dynamic UI copy remain unimplemented.
 
 3. **Driver dashboard**
    - `DriverHubScreen` is mostly static/preview.
@@ -250,9 +252,10 @@ Backend tables/migrations support auth refresh families, device ledger sequences
    - The "3 dispatch offers", "2 payments", "12 corridors" and "1 incident" values have no backend source.
 
 5. **Payments & receipts**
-   - STK checkout, intent read and reconciliation are live-bound in `FrontendStagePreview`.
-   - No callback UI is needed, but receipt rendering and provider status polling must be guaranteed on reload.
-   - Offline M-Pesa checkout is intentionally not queued and should explain that no provider mutation was sent. It is not enough to mark it failed without a reconcile/retry policy.
+   - Passenger Hub has live-bound STK checkout, intent read, pending-provider reconciliation, persisted attempt idempotency, and cached intent restoration.
+   - Receipt details are shown only for a server-succeeded STK intent with a provider receipt number; a succeeded intent without that number is explicitly not rendered as an official receipt.
+   - Payment issue reports use the existing helpline complaint endpoint and show a submitted state only after its response; offline reports are not queued.
+   - Offline M-Pesa checkout is intentionally not queued. The backend's Daraja sandbox/production mode is not included in the intent contract, so the UI must warn users to verify backend configuration before sending.
    - C2B callbacks, B2C result/timeout callbacks and refund/payout screens are unbound.
    - Cash debt detail is not bound despite the route; earnings currently uses static debt values.
    - Airtel, MTN, Flutterwave, Paystack and card placeholders must remain disabled/unverified.

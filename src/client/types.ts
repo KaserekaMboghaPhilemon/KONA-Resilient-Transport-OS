@@ -102,8 +102,13 @@ export interface TranslationResult {
 export interface PickupEtaResponse {
   status: 'ok' | 'stale' | 'unavailable';
   pickup_eta: {
-    vehicle_tier: PassengerFleetTier | null;
-    terrain_type: PassengerTerrain | null;
+    vehicle_tier:
+      | 'Boda-Boda'
+      | 'Small Car-Taxi'
+      | 'Minibus/Bus'
+      | 'Cargo-Lorry'
+      | null;
+    terrain_type: 'Paved' | 'Gravel' | 'Mud Track' | null;
     terrain_factor: number | null;
     pickup_distance_meters: number | null;
     pickup_eta_seconds: number | null;

@@ -42,6 +42,17 @@ describe('Passenger API client methods', () => {
                 session_id: '550e8400-e29b-41d4-a716-446655440010',
               },
             }
+          : url.endsWith('/complaints')
+            ? {
+                status: 'ok',
+                complaint: {
+                  complaint_id: 'complaint-1',
+                  complainant_id: '550e8400-e29b-41d4-a716-446655440001',
+                  order_id: '550e8400-e29b-41d4-a716-446655440002',
+                  category: 'fare_dispute',
+                  status: 'submitted',
+                },
+              }
           : { status: 'ok', intent: { intent_id: 'payment-1' } };
         return {
           ok: true,
@@ -79,6 +90,13 @@ describe('Passenger API client methods', () => {
       orderId: '550e8400-e29b-41d4-a716-446655440002',
       locale: 'sw',
     });
+    await apiClient.submitComplaint({
+      category: 'fare_dispute',
+      severity: 'medium',
+      description: 'The payment status does not match the provider prompt.',
+      orderId: '550e8400-e29b-41d4-a716-446655440002',
+      sourceLocale: 'en',
+    });
 
     expect(await apiClient.getSessionRole()).toBe('client');
     expect(calls.map((call) => call.url)).toEqual([
@@ -90,6 +108,7 @@ describe('Passenger API client methods', () => {
       `https://kona.test${endpoints.payments.intent('payment-1')}`,
       `https://kona.test${endpoints.payments.reconcileIntent('payment-1')}`,
       `https://kona.test${endpoints.helpline.sessions}`,
+      `https://kona.test${endpoints.helpline.complaints}`,
     ]);
     expect(JSON.parse(calls[1].body ?? '{}')).toEqual({
       action_type: 'CREATE_TRIP',
@@ -106,7 +125,15 @@ describe('Passenger API client methods', () => {
       locale: 'sw',
       urgency: 'sos',
     });
+    expect(JSON.parse(calls[8].body ?? '{}')).toEqual({
+      category: 'fare_dispute',
+      severity: 'medium',
+      description: 'The payment status does not match the provider prompt.',
+      order_id: '550e8400-e29b-41d4-a716-446655440002',
+      source_locale: 'en',
+    });
     expect(calls[1].headers).toHaveProperty('Idempotency-Key', 'passenger-client-order-key');
     expect(calls[4].headers).toHaveProperty('Idempotency-Key', 'passenger-client-payment-key');
+    expect(calls[8].headers).toHaveProperty('Idempotency-Key');
   });
 });
