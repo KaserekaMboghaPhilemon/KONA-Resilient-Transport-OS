@@ -1,0 +1,499 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KONA — Audio &amp; Voice Assist Control Panel</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#BE123C',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#FB7185',
+        'on-primary-hover': '#0B0F19',
+        'primary-container': '#40000D',
+        'on-primary-container': '#FFDADB',
+        'secondary': '#22D3EE',
+        'on-secondary': '#0B0F19',
+        'secondary-container': '#00363E',
+        'on-secondary-container': '#A2EEFF',
+        'tertiary': '#14B8A6',
+        'on-tertiary': '#0B0F19',
+        'tertiary-container': '#003731',
+        'on-tertiary-container': '#71F8E4',
+        'surface': '#0B0F19',
+        'on-surface': '#F1F5F9',
+        'surface-container-low': '#0F1522',
+        'surface-container': '#111827',
+        'surface-container-high': '#182234',
+        'surface-variant': '#1E293B',
+        'on-surface-variant': '#CBD5E1',
+        'outline': '#64748B',
+        'outline-variant': '#1E293B',
+        'error': '#EF4444',
+        'on-error': '#0B0F19',
+        'error-container': '#410004',
+        'on-error-container': '#FFDAD7',
+        'warning': '#F59E0B',
+        'on-warning': '#0B0F19',
+        'warning-container': '#451A03',
+        'on-warning-container': '#FEF3C7',
+        'success': '#10B981',
+        'on-success': '#0B0F19',
+        'success-container': '#022C22',
+        'on-success-container': '#D1FAE5',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Archivo"', 'sans-serif'],
+        'headline': ['"Archivo"', 'sans-serif'],
+        'title': ['"Archivo"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '180ms',
+        'reduced': '0ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'reduced': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'reduced': 'linear',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&amp;family=Commissioner:wght@400;600&amp;family=Spline+Sans+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after {
+      transition-duration: 0ms !important;
+      animation-duration: 0ms !important;
+    }
+    html.high-contrast body {
+      filter: contrast(1.12);
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+  <div id="app-shell" class="min-h-[884px] flex flex-col bg-surface text-on-surface" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Top Global Header (Shell parity) -->
+    <header class="sticky top-0 z-30 bg-surface-container border-b border-outline-variant">
+      <div class="max-w-6xl mx-auto px-page-margin py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+
+        <!-- Brand Mark -->
+        <div class="flex items-center gap-gutter-md">
+          <div class="w-10 h-10 rounded bg-surface-container-high border border-outline-variant flex items-center justify-center shrink-0" aria-hidden="true">
+            <svg viewBox="0 0 32 32" class="w-7 h-7" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M5 4H12V28H5V4Z" fill="#BE123C"></path>
+              <path d="M14 15.5L23.5 4H28L18.5 16L28 28H23.5L14 16.5V15.5Z" fill="#22D3EE"></path>
+            </svg>
+          </div>
+          <div class="flex flex-col">
+            <span class="font-headline text-title-md text-on-surface tracking-tight" data-design-text-token="title-md">KONA</span>
+            <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Resilient Transport OS</span>
+          </div>
+        </div>
+
+        <!-- Global Controls -->
+        <div class="flex flex-wrap items-center gap-gutter-sm">
+          <button id="btn-session-badge" type="button" onclick="openModal(&#39;session-modal&#39;)" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md py-gutter-xs rounded bg-surface-container-high border border-outline-variant hover:border-secondary text-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-secondary text-[18px]" aria-hidden="true">verified_user</span>
+            <span class="font-label text-label-sm" data-design-text-token="label-sm">Guest (Quote-only)</span>
+          </button>
+
+          <button id="btn-connectivity-toggle" type="button" onclick="toggleConnectivity()" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md py-gutter-xs rounded-full bg-tertiary-container text-on-tertiary-container border border-tertiary transition-colors duration-state-change" aria-label="Toggle online or offline queued simulation">
+            <span id="conn-dot" class="w-2.5 h-2.5 rounded-full bg-tertiary shrink-0" aria-hidden="true"></span>
+            <span id="conn-label" class="font-label text-label-sm" data-design-text-token="label-sm">Online</span>
+            <span id="outbox-counter" data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" class="inline-flex items-center justify-center min-w-6 h-6 px-gutter-xs rounded-full bg-surface-container text-on-surface font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">0</span>
+          </button>
+
+          <button id="btn-language-switcher" type="button" onclick="openModal(&#39;language-modal&#39;)" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md py-gutter-xs rounded bg-surface-container-high border border-outline-variant hover:border-secondary text-on-surface transition-colors duration-state-change" aria-label="Open 62-language catalog">
+            <span class="material-symbols-outlined text-secondary text-[18px]" aria-hidden="true">translate</span>
+            <span id="header-lang-label" class="font-label text-label-sm" data-design-text-token="label-sm">EN · English</span>
+          </button>
+
+          <button id="btn-header-sos" data-component-id="button-destructive" data-component-type="button" data-component-variant="destructive" type="button" onclick="openModal(&#39;sos-modal&#39;)" class="inline-flex items-center justify-center gap-gutter-xs min-h-[44px] px-gutter-md py-gutter-xs rounded bg-error text-on-error hover:bg-primary-hover hover:text-on-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">sos</span>
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">SOS</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Resilience & Accessibility Bar -->
+      <div class="bg-surface-container-low border-t border-outline-variant">
+        <div class="max-w-6xl mx-auto px-page-margin py-gutter-xs flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div class="flex flex-wrap items-center gap-gutter-sm">
+            <button id="toggle-low-data" type="button" onclick="toggleA11y(&#39;low-data&#39;)" aria-pressed="false" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface-container text-on-surface-variant hover:border-secondary text-label-sm font-label">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">data_saver_on</span>
+              <span data-design-text-token="label-sm">Low-Data: Off</span>
+            </button>
+            <button id="toggle-high-contrast" type="button" onclick="toggleA11y(&#39;high-contrast&#39;)" aria-pressed="false" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface-container text-on-surface-variant hover:border-secondary text-label-sm font-label">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">contrast</span>
+              <span data-design-text-token="label-sm">High-Contrast: Off</span>
+            </button>
+            <button id="toggle-reduce-motion" type="button" onclick="toggleA11y(&#39;reduce-motion&#39;)" aria-pressed="false" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface-container text-on-surface-variant hover:border-secondary text-label-sm font-label">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">motion_photos_off</span>
+              <span data-design-text-token="label-sm">Reduce Motion (0ms): Off</span>
+            </button>
+          </div>
+          <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">
+            USSD Fallback: *384*88#
+          </span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Contextual Sub-bar -->
+    <nav aria-label="Breadcrumb" class="bg-surface-container border-b border-outline-variant">
+      <div class="max-w-6xl mx-auto px-page-margin py-gutter-sm flex items-center justify-between gap-gutter-md">
+        <a href="../passenger-dashboard-live-trip/PassengerDashboardLiveTrip.html" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded bg-surface-container-high border border-outline-variant hover:border-secondary text-on-surface font-label text-label-sm">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
+          <span data-design-text-token="label-sm">Back to Dashboard</span>
+        </a>
+        <span class="font-mono text-mono-sm text-secondary" data-design-text-token="mono-sm">Speech API: Opaque Ref Mode</span>
+      </div>
+    </nav>
+
+    <!-- Main Responsive Content -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-page-margin py-gutter-xl grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
+
+      <!-- Left Column: Voice Readout & Dictation Control -->
+      <div class="lg:col-span-7 flex flex-col gap-gutter-xl">
+
+        <!-- Voice Readout Card -->
+        <section data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-surface-container border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+          <header class="flex flex-wrap items-start justify-between gap-gutter-sm">
+            <div class="flex flex-col gap-gutter-xs">
+              <h1 class="font-headline text-display-lg-mobile md:text-display-lg text-on-surface text-balance" data-design-text-token="display-lg">
+                Audio &amp; Voice Assist
+              </h1>
+              <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+                Spoken trip readouts and manual-review voice dictation. Transcripts never auto-apply to bookings.
+              </p>
+            </div>
+            <button id="btn-voice-readout" type="button" onclick="toggleVoiceReadout()" aria-pressed="true" class="min-h-[44px] px-gutter-md rounded-full bg-secondary-container text-on-secondary-container border border-secondary font-label text-label-sm" data-design-text-token="label-sm">
+              Voice Readout: On
+            </button>
+          </header>
+
+          <!-- Readout Scope Chips -->
+          <div class="flex flex-wrap items-center gap-gutter-xs">
+            <button type="button" onclick="readScope(&#39;summary&#39;)" class="min-h-[44px] px-gutter-md rounded bg-secondary-container text-on-secondary-container border border-secondary font-label text-label-sm">Read Trip Summary</button>
+            <button type="button" onclick="readScope(&#39;driver&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-high border border-outline-variant hover:border-secondary text-on-surface font-label text-label-sm">Driver &amp; Pickup Cue</button>
+            <button type="button" onclick="readScope(&#39;fare&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-high border border-outline-variant hover:border-secondary text-on-surface font-label text-label-sm">Fare &amp; Time</button>
+            <button type="button" onclick="readScope(&#39;sos&#39;)" class="min-h-[44px] px-gutter-md rounded bg-error-container text-on-error-container border border-error font-label text-label-sm">Emergency SOS Info</button>
+          </div>
+
+          <!-- Visible Transcript Readout Panel -->
+          <div class="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <span class="font-label text-label-sm text-secondary" data-design-text-token="label-sm">Visible transcript readout</span>
+              <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">SpeechSynthesis fallback</span>
+            </div>
+            <p id="visible-readout-text" class="font-body text-body-lg text-on-surface" data-design-text-token="body-lg">
+              Trip status: Assigned, en route. Pickup: Kibera Stage 42. Destination: Kenyatta National Hospital. Distance 4.8 km, est. 14 min, fare KES 280.
+            </p>
+          </div>
+        </section>
+
+        <!-- Voice Dictation Flow Card -->
+        <section data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-surface-container border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+          <header class="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div>
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Voice Dictation &amp; Review</h2>
+              <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+                Choose Pickup or Destination, speak, then explicitly Confirm or Retake.
+              </p>
+            </div>
+            <span id="dictation-status-pill" class="px-gutter-md py-gutter-xs rounded-full bg-warning-container text-on-warning-container border border-warning font-label text-label-sm" data-design-text-token="label-sm">
+              Awaiting confirmation
+            </span>
+          </header>
+
+          <!-- Target Selector -->
+          <div class="grid grid-cols-2 gap-gutter-sm">
+            <button type="button" id="btn-target-pickup" onclick="setVoiceTarget(&#39;pickup&#39;)" class="min-h-[44px] p-gutter-md rounded bg-secondary-container text-on-secondary-container border border-secondary font-label text-label-lg">
+              Pickup Target
+            </button>
+            <button type="button" id="btn-target-dest" onclick="setVoiceTarget(&#39;destination&#39;)" class="min-h-[44px] p-gutter-md rounded bg-surface-container-high text-on-surface border border-outline-variant hover:border-secondary font-label text-label-lg">
+              Destination Target
+            </button>
+          </div>
+
+          <!-- Speak Trigger -->
+          <button id="btn-speak-trigger" type="button" onclick="startListening()" class="inline-flex items-center justify-center gap-gutter-sm min-h-[44px] px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary hover:bg-primary-hover hover:text-on-primary-hover transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">mic</span>
+            <span id="speak-btn-label" class="font-label text-label-lg" data-design-text-token="label-lg">Speak Pickup</span>
+          </button>
+
+          <!-- Transcript Review Well -->
+          <div class="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm">
+            <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Captured transcript (not yet applied)</span>
+            <p id="captured-transcript" class="font-mono text-mono-md text-on-surface" data-design-text-token="mono-md">
+              &#34;Adams Arcade Roundabout&#34;
+            </p>
+            <div class="flex flex-wrap items-center gap-gutter-sm">
+              <button type="button" onclick="confirmTranscript()" class="min-h-[44px] px-gutter-lg rounded bg-tertiary text-on-tertiary font-label text-label-lg">Confirm</button>
+              <button type="button" onclick="retakeTranscript()" class="min-h-[44px] px-gutter-lg rounded bg-surface-container-high text-on-surface border border-outline-variant hover:border-secondary font-label text-label-lg">Retake</button>
+            </div>
+          </div>
+
+          <!-- Confirmed Fields Preview -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+            <label class="flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Confirmed Pickup</span>
+              <input id="confirmed-pickup" type="text" value="Kibera Stage 42" class="min-h-[44px] w-full rounded bg-surface-container-low border border-outline text-on-surface px-gutter-md py-gutter-sm font-body text-body-md focus:border-secondary focus:ring-1 focus:ring-secondary focus:outline-none">
+            </label>
+            <label class="flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Confirmed Destination</span>
+              <input id="confirmed-dest" type="text" value="Kenyatta National Hospital" class="min-h-[44px] w-full rounded bg-surface-container-low border border-outline text-on-surface px-gutter-md py-gutter-sm font-body text-body-md focus:border-secondary focus:ring-1 focus:ring-secondary focus:outline-none">
+            </label>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- Right Column: Offline & Backend Boundary -->
+      <aside class="lg:col-span-5 flex flex-col gap-gutter-xl">
+        <section data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-surface-container border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+          <header class="flex items-center gap-gutter-sm">
+            <span class="material-symbols-outlined text-secondary text-[22px]" aria-hidden="true">shield</span>
+            <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Offline &amp; Backend Boundaries</h2>
+          </header>
+
+          <div id="voice-offline-alert" role="alert" class="hidden flex items-start gap-gutter-md p-gutter-md rounded bg-warning-container text-on-warning-container border border-warning">
+            <span class="material-symbols-outlined text-[20px] shrink-0 mt-0.5" aria-hidden="true">wifi_off</span>
+            <span class="font-body text-body-md flex-1" data-design-text-token="body-md">
+              Offline: Active recognition stopped. Transcript retained for manual review &amp; typing. Dial *384*88# or send SMS; no voice order was sent.
+            </span>
+          </div>
+
+          <div class="flex flex-col gap-gutter-sm bg-surface-container-low border border-outline-variant rounded p-gutter-md">
+            <div class="flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-sm text-secondary" data-design-text-token="label-sm">Server Transcription Contract</span>
+              <span class="font-mono text-mono-sm text-on-surface" data-design-text-token="mono-sm">POST /api/v1/speech/transcribe</span>
+              <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">attachment_ref: &#34;att_sp_7c41e&#34; (opaque, no raw audio upload)</span>
+            </div>
+          </div>
+
+          <ul class="flex flex-col gap-gutter-sm font-body text-body-md text-on-surface-variant">
+            <li class="flex items-start gap-gutter-sm">
+              <span class="material-symbols-outlined text-tertiary text-[18px] mt-0.5" aria-hidden="true">check_circle</span>
+              <span data-design-text-token="body-md">Transcripts never silently overwrite pickup/destination or trigger quotes/orders.</span>
+            </li>
+            <li class="flex items-start gap-gutter-sm">
+              <span class="material-symbols-outlined text-tertiary text-[18px] mt-0.5" aria-hidden="true">check_circle</span>
+              <span data-design-text-token="body-md">Going offline halts mic recognition immediately and keeps draft text editable.</span>
+            </li>
+            <li class="flex items-start gap-gutter-sm">
+              <span class="material-symbols-outlined text-tertiary text-[18px] mt-0.5" aria-hidden="true">check_circle</span>
+              <span data-design-text-token="body-md">USSD *384*88# and SMS remain available without claiming online dispatch.</span>
+            </li>
+          </ul>
+        </section>
+      </aside>
+
+    </main>
+  </div>
+
+  <!-- Language, Session, and SOS Modals -->
+  <div id="language-modal" class="hidden fixed inset-0 z-50 bg-surface/90 flex items-center justify-center p-page-margin" role="dialog" aria-modal="true" aria-labelledby="lang-modal-title">
+    <div class="bg-surface-container border border-outline-variant rounded-md w-full max-w-md p-gutter-lg flex flex-col gap-gutter-md">
+      <header class="flex items-center justify-between">
+        <h2 id="lang-modal-title" class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">62-Language Switcher</h2>
+        <button type="button" onclick="closeModal(&#39;language-modal&#39;)" aria-label="Close language switcher" class="min-h-[44px] min-w-[44px] rounded bg-surface-container-high border border-outline-variant text-on-surface flex items-center justify-center">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+        </button>
+      </header>
+      <div class="grid grid-cols-1 gap-gutter-sm">
+        <button type="button" onclick="pickLanguage(&#39;EN&#39;, &#39;English&#39;)" class="min-h-[44px] p-gutter-md rounded bg-surface-container-low border border-outline-variant hover:border-secondary text-left font-label text-label-lg text-on-surface">🇰🇪/🇬🇧 English (en)</button>
+        <button type="button" onclick="pickLanguage(&#39;SW&#39;, &#39;Kiswahili&#39;)" class="min-h-[44px] p-gutter-md rounded bg-surface-container-low border border-outline-variant hover:border-secondary text-left font-label text-label-lg text-on-surface">🇰🇪/🇹🇿 Kiswahili (sw)</button>
+        <button type="button" onclick="pickLanguage(&#39;FR&#39;, &#39;Français&#39;)" class="min-h-[44px] p-gutter-md rounded bg-surface-container-low border border-outline-variant hover:border-secondary text-left font-label text-label-lg text-on-surface">🇨🇩/🇫🇷 Français (fr)</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="session-modal" class="hidden fixed inset-0 z-50 bg-surface/90 flex items-center justify-center p-page-margin" role="dialog" aria-modal="true" aria-labelledby="session-modal-title">
+    <div class="bg-surface-container border border-outline-variant rounded-md w-full max-w-md p-gutter-lg flex flex-col gap-gutter-md">
+      <header class="flex items-center justify-between">
+        <h2 id="session-modal-title" class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Session Status</h2>
+        <button type="button" onclick="closeModal(&#39;session-modal&#39;)" aria-label="Close session dialog" class="min-h-[44px] min-w-[44px] rounded bg-surface-container-high border border-outline-variant text-on-surface flex items-center justify-center">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+        </button>
+      </header>
+      <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+        Guest session active. No tokens or secrets are exposed.
+      </p>
+    </div>
+  </div>
+
+  <div id="sos-modal" class="hidden fixed inset-0 z-50 bg-surface/90 flex items-center justify-center p-page-margin" role="dialog" aria-modal="true" aria-labelledby="sos-modal-title">
+    <div class="bg-surface-container border border-error rounded-md w-full max-w-md p-gutter-lg flex flex-col gap-gutter-md">
+      <header class="flex items-center justify-between">
+        <div class="flex items-center gap-gutter-sm text-error">
+          <span class="material-symbols-outlined text-[24px]" aria-hidden="true">sos</span>
+          <h2 id="sos-modal-title" class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Emergency SOS &amp; Helpline</h2>
+        </div>
+        <button type="button" onclick="closeModal(&#39;sos-modal&#39;)" aria-label="Close SOS dialog" class="min-h-[44px] min-w-[44px] rounded bg-surface-container-high border border-outline-variant text-on-surface flex items-center justify-center">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+        </button>
+      </header>
+      <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+        Priority helpline session (POST /api/v1/helpline/sessions, urgency: &#34;sos&#34;). Offline fallback: dial *384*88#.
+      </p>
+    </div>
+  </div>
+
+  <script>
+    var voiceState = { online: true, readoutOn: true, target: 'pickup' };
+
+    function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+    function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+    function pickLanguage(code, name) {
+      document.getElementById('header-lang-label').textContent = code + ' · ' + name;
+      closeModal('language-modal');
+    }
+
+    function toggleA11y(mode) {
+      var html = document.documentElement;
+      var btn = document.getElementById('toggle-' + mode);
+      var active = html.classList.toggle(mode);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      var labelMap = {
+        'low-data': 'Low-Data: ' + (active ? 'On' : 'Off'),
+        'high-contrast': 'High-Contrast: ' + (active ? 'On' : 'Off'),
+        'reduce-motion': 'Reduce Motion (0ms): ' + (active ? 'On' : 'Off')
+      };
+      btn.querySelector('span:last-child').textContent = labelMap[mode];
+    }
+
+    function toggleConnectivity() {
+      voiceState.online = !voiceState.online;
+      var btn = document.getElementById('btn-connectivity-toggle');
+      var dot = document.getElementById('conn-dot');
+      var lbl = document.getElementById('conn-label');
+      var offAlert = document.getElementById('voice-offline-alert');
+      var speakBtn = document.getElementById('btn-speak-trigger');
+      if (voiceState.online) {
+        btn.className = 'inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md py-gutter-xs rounded-full bg-tertiary-container text-on-tertiary-container border border-tertiary transition-colors duration-state-change';
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-tertiary shrink-0';
+        lbl.textContent = 'Online';
+        offAlert.classList.add('hidden');
+        speakBtn.disabled = false;
+      } else {
+        btn.className = 'inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md py-gutter-xs rounded-full bg-warning-container text-on-warning-container border border-warning transition-colors duration-state-change';
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-warning shrink-0';
+        lbl.textContent = 'Offline Queued';
+        offAlert.classList.remove('hidden');
+        speakBtn.disabled = true;
+        document.getElementById('dictation-status-pill').textContent = 'Stopped (Offline)';
+      }
+    }
+
+    function toggleVoiceReadout() {
+      voiceState.readoutOn = !voiceState.readoutOn;
+      var btn = document.getElementById('btn-voice-readout');
+      btn.setAttribute('aria-pressed', voiceState.readoutOn ? 'true' : 'false');
+      btn.textContent = 'Voice Readout: ' + (voiceState.readoutOn ? 'On' : 'Off');
+    }
+
+    function readScope(scope) {
+      var el = document.getElementById('visible-readout-text');
+      if (scope === 'summary') {
+        el.textContent = 'Trip status: Assigned, en route. Pickup: ' + document.getElementById('confirmed-pickup').value + '. Destination: ' + document.getElementById('confirmed-dest').value + '. Distance 4.8 km, est. 14 min, fare KES 280.';
+      } else if (scope === 'driver') {
+        el.textContent = 'Driver DRV-4491 assigned. Pickup cue: Kibera Stage 42 opposite TotalEnergies kiosk. Estimated arrival 4 min.';
+      } else if (scope === 'fare') {
+        el.textContent = 'Estimated fare KES 280 (Base KES 230 plus Paved terrain KES 50). Journey time 14 minutes.';
+      } else if (scope === 'sos') {
+        el.textContent = 'Emergency SOS: Press the red SOS button for priority helpline, or dial *384*88# offline.';
+      }
+    }
+
+    function setVoiceTarget(t) {
+      voiceState.target = t;
+      var pBtn = document.getElementById('btn-target-pickup');
+      var dBtn = document.getElementById('btn-target-dest');
+      if (t === 'pickup') {
+        pBtn.className = 'min-h-[44px] p-gutter-md rounded bg-secondary-container text-on-secondary-container border border-secondary font-label text-label-lg';
+        dBtn.className = 'min-h-[44px] p-gutter-md rounded bg-surface-container-high text-on-surface border border-outline-variant hover:border-secondary font-label text-label-lg';
+        document.getElementById('speak-btn-label').textContent = 'Speak Pickup';
+      } else {
+        dBtn.className = 'min-h-[44px] p-gutter-md rounded bg-secondary-container text-on-secondary-container border border-secondary font-label text-label-lg';
+        pBtn.className = 'min-h-[44px] p-gutter-md rounded bg-surface-container-high text-on-surface border border-outline-variant hover:border-secondary font-label text-label-lg';
+        document.getElementById('speak-btn-label').textContent = 'Speak Destination';
+      }
+    }
+
+    function startListening() {
+      if (!voiceState.online) return;
+      document.getElementById('dictation-status-pill').textContent = 'Awaiting confirmation';
+      document.getElementById('captured-transcript').textContent = voiceState.target === 'pickup'
+        ? '"Adams Arcade Roundabout"'
+        : '"Kenyatta National Hospital Gate A"';
+    }
+
+    function confirmTranscript() {
+      var val = document.getElementById('captured-transcript').textContent.replace(/"/g, '');
+      if (voiceState.target === 'pickup') {
+        document.getElementById('confirmed-pickup').value = val;
+      } else {
+        document.getElementById('confirmed-dest').value = val;
+      }
+      document.getElementById('dictation-status-pill').textContent = 'Confirmed to field';
+    }
+
+    function retakeTranscript() {
+      document.getElementById('captured-transcript').textContent = 'Cleared — tap Speak to retake';
+      document.getElementById('dictation-status-pill').textContent = 'Idle';
+    }
+  </script>
+
+
+</body></html>

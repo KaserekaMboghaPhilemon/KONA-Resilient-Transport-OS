@@ -1,0 +1,1148 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KONA — Passenger Dashboard &amp; Live Trip</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#BE123C',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#FB7185',
+        'on-primary-hover': '#0B0F19',
+        'primary-container': '#40000D',
+        'on-primary-container': '#FFDADB',
+        'secondary': '#22D3EE',
+        'on-secondary': '#0B0F19',
+        'secondary-container': '#00363E',
+        'on-secondary-container': '#A2EEFF',
+        'tertiary': '#14B8A6',
+        'on-tertiary': '#0B0F19',
+        'tertiary-container': '#003731',
+        'on-tertiary-container': '#71F8E4',
+        'surface': '#0B0F19',
+        'on-surface': '#F1F5F9',
+        'surface-container-low': '#0F1522',
+        'surface-container': '#111827',
+        'surface-container-high': '#182234',
+        'surface-variant': '#1E293B',
+        'on-surface-variant': '#CBD5E1',
+        'outline': '#64748B',
+        'outline-variant': '#1E293B',
+        'error': '#EF4444',
+        'on-error': '#0B0F19',
+        'error-container': '#410004',
+        'on-error-container': '#FFDAD7',
+        'warning': '#F59E0B',
+        'on-warning': '#0B0F19',
+        'warning-container': '#451A03',
+        'on-warning-container': '#FEF3C7',
+        'success': '#10B981',
+        'on-success': '#0B0F19',
+        'success-container': '#022C22',
+        'on-success-container': '#D1FAE5',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Archivo"', 'sans-serif'],
+        'headline': ['"Archivo"', 'sans-serif'],
+        'title': ['"Archivo"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '180ms',
+        'reduced': '0ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'reduced': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'reduced': 'linear',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&amp;family=Commissioner:wght@400;600&amp;family=Spline+Sans+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after {
+      transition-duration: 0ms !important;
+      animation-duration: 0ms !important;
+    }
+    html.high-contrast body {
+      filter: contrast(1.12);
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+  <div id="app-shell" class="min-h-[884px] flex flex-col bg-surface text-on-surface" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Top Global Header -->
+    <header class="sticky top-0 z-30 bg-surface-container border-b border-outline-variant">
+      <div class="max-w-6xl mx-auto px-page-margin py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+
+        <!-- Brand Mark: Geometric split crimson-and-cyan K + KONA wordmark -->
+        <div class="flex items-center gap-gutter-md">
+          <div class="w-10 h-10 rounded bg-surface-container-high border border-outline-variant flex items-center justify-center shrink-0" aria-hidden="true">
+            <svg viewBox="0 0 32 32" class="w-7 h-7" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M5 4H12V28H5V4Z" fill="#BE123C"></path>
+              <path d="M14 15.5L23.5 4H28L18.5 16L28 28H23.5L14 16.5V15.5Z" fill="#22D3EE"></path>
+            </svg>
+          </div>
+          <div class="flex flex-col">
+            <span class="font-headline text-title-md text-on-surface tracking-tight" data-design-text-token="title-md">KONA</span>
+            <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Resilient Transport OS</span>
+          </div>
+        </div>
+
+        <!-- Global Controls: Session Badge, Connectivity + Outbox, Language Switcher, SOS -->
+        <div class="flex flex-wrap items-center gap-gutter-sm">
+
+          <!-- Session & Role Badge -->
+          <button id="btn-session-badge" type="button" onclick="openModal(&#39;session-modal&#39;)" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md py-gutter-xs rounded bg-surface-container-high border border-outline-variant hover:border-secondary text-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-secondary text-[18px]" aria-hidden="true">verified_user</span>
+            <span id="header-session-label" class="font-label text-label-sm" data-design-text-token="label-sm">Guest (Quote-only)</span>
+          </button>
+
+          <!-- Connectivity Pill & Queued Outbox Counter -->
+          <button id="btn-connectivity-toggle" type="button" onclick="toggleConnectivity()" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md py-gutter-xs rounded-full bg-tertiary-container text-on-tertiary-container border border-tertiary transition-colors duration-state-change" aria-label="Toggle online or offline queued simulation">
+            <span id="conn-dot" class="w-2.5 h-2.5 rounded-full bg-tertiary shrink-0" aria-hidden="true"></span>
+            <span id="conn-label" class="font-label text-label-sm" data-design-text-token="label-sm">Online</span>
+            <span id="outbox-counter" data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" class="inline-flex items-center justify-center min-w-6 h-6 px-gutter-xs rounded-full bg-surface-container text-on-surface font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">0</span>
+          </button>
+
+          <!-- 62-Language Switcher Trigger -->
+          <button id="btn-language-switcher" type="button" onclick="openModal(&#39;language-modal&#39;)" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md py-gutter-xs rounded bg-surface-container-high border border-outline-variant hover:border-secondary text-on-surface transition-colors duration-state-change" aria-label="Open 62-language catalog">
+            <span class="material-symbols-outlined text-secondary text-[18px]" aria-hidden="true">translate</span>
+            <span id="header-lang-label" class="font-label text-label-sm" data-design-text-token="label-sm">EN · English</span>
+          </button>
+
+          <!-- Persistent Emergency SOS / Helpline Trigger -->
+          <button id="btn-header-sos" data-component-id="button-destructive" data-component-type="button" data-component-variant="destructive" type="button" onclick="openModal(&#39;sos-modal&#39;)" class="inline-flex items-center justify-center gap-gutter-xs min-h-[44px] px-gutter-md py-gutter-xs rounded bg-error text-on-error hover:bg-primary-hover hover:text-on-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">sos</span>
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">SOS</span>
+          </button>
+
+        </div>
+      </div>
+
+      <!-- Resilience & Accessibility Bar: Low-Data, High-Contrast, Reduce Motion, View Mode -->
+      <div class="bg-surface-container-low border-t border-outline-variant">
+        <div class="max-w-6xl mx-auto px-page-margin py-gutter-xs flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div class="flex flex-wrap items-center gap-gutter-sm">
+            <button id="toggle-low-data" type="button" onclick="toggleA11y(&#39;low-data&#39;)" aria-pressed="false" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface-container text-on-surface-variant hover:border-secondary text-label-sm font-label">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">data_saver_on</span>
+              <span data-design-text-token="label-sm">Low-Data: Off</span>
+            </button>
+            <button id="toggle-high-contrast" type="button" onclick="toggleA11y(&#39;high-contrast&#39;)" aria-pressed="false" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface-container text-on-surface-variant hover:border-secondary text-label-sm font-label">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">contrast</span>
+              <span data-design-text-token="label-sm">High-Contrast: Off</span>
+            </button>
+            <button id="toggle-reduce-motion" type="button" onclick="toggleA11y(&#39;reduce-motion&#39;)" aria-pressed="false" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface-container text-on-surface-variant hover:border-secondary text-label-sm font-label">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">motion_photos_off</span>
+              <span data-design-text-token="label-sm">Reduce Motion (0ms): Off</span>
+            </button>
+          </div>
+          <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">
+            USSD Fallback: *384*88#
+          </span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Journey Stepper Bar -->
+    <nav aria-label="Passenger journey stages" class="bg-surface-container border-b border-outline-variant">
+      <div class="max-w-6xl mx-auto px-page-margin py-gutter-sm flex items-center gap-gutter-sm overflow-x-auto">
+        <button type="button" onclick="jumpToStage(&#39;stage-welcome&#39;)" class="stage-pill inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded bg-surface-container-high border border-secondary text-secondary shrink-0 font-label text-label-sm" data-stage="stage-welcome">
+          <span data-design-text-token="label-sm">1. Session</span>
+        </button>
+        <button type="button" onclick="jumpToStage(&#39;stage-setup&#39;)" class="stage-pill inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded bg-surface-container-low border border-outline-variant text-on-surface-variant hover:border-secondary shrink-0 font-label text-label-sm" data-stage="stage-setup">
+          <span data-design-text-token="label-sm">2. Route &amp; Tier</span>
+        </button>
+        <button type="button" onclick="jumpToStage(&#39;stage-voice&#39;)" class="stage-pill inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded bg-surface-container-low border border-outline-variant text-on-surface-variant hover:border-secondary shrink-0 font-label text-label-sm" data-stage="stage-voice">
+          <span data-design-text-token="label-sm">3. Voice Assist</span>
+        </button>
+        <button type="button" onclick="jumpToStage(&#39;stage-quote&#39;)" class="stage-pill inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded bg-surface-container-low border border-outline-variant text-on-surface-variant hover:border-secondary shrink-0 font-label text-label-sm" data-stage="stage-quote">
+          <span data-design-text-token="label-sm">4. Quote &amp; Request</span>
+        </button>
+        <button type="button" onclick="jumpToStage(&#39;stage-finding&#39;)" class="stage-pill inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded bg-surface-container-low border border-outline-variant text-on-surface-variant hover:border-secondary shrink-0 font-label text-label-sm" data-stage="stage-finding">
+          <span data-design-text-token="label-sm">5. Driver &amp; Pickup</span>
+        </button>
+        <button type="button" onclick="jumpToStage(&#39;stage-active&#39;)" class="stage-pill inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded bg-surface-container-low border border-outline-variant text-on-surface-variant hover:border-secondary shrink-0 font-label text-label-sm" data-stage="stage-active">
+          <span data-design-text-token="label-sm">6. Active Trip</span>
+        </button>
+        <button type="button" onclick="jumpToStage(&#39;stage-payment&#39;)" class="stage-pill inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded bg-surface-container-low border border-outline-variant text-on-surface-variant hover:border-secondary shrink-0 font-label text-label-sm" data-stage="stage-payment">
+          <span data-design-text-token="label-sm">7. Payment</span>
+        </button>
+        <button type="button" onclick="jumpToStage(&#39;stage-complete&#39;)" class="stage-pill inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded bg-surface-container-low border border-outline-variant text-on-surface-variant hover:border-secondary shrink-0 font-label text-label-sm" data-stage="stage-complete">
+          <span data-design-text-token="label-sm">8. Completion</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- Main Responsive Grid -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-page-margin py-gutter-xl grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
+
+      <!-- Primary Journey Column (Left / Main) -->
+      <div class="lg:col-span-7 flex flex-col gap-gutter-xl">
+
+        <!-- 1. Welcome / Session Banner (First Launch) -->
+        <section id="stage-welcome" data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-surface-container border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+          <header class="flex flex-wrap items-start justify-between gap-gutter-sm">
+            <div class="flex flex-col gap-gutter-xs">
+              <h1 class="font-headline text-display-lg-mobile md:text-display-lg text-on-surface text-balance" data-design-text-token="display-lg">
+                Passenger Dashboard
+              </h1>
+              <p class="font-body text-body-md text-on-surface-variant text-pretty" data-design-text-token="body-md">
+                Start as a guest for instant quotes, or sign in as an authenticated client to persist ride orders.
+              </p>
+            </div>
+            <span id="welcome-state-pill" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-secondary-container text-on-secondary-container border border-secondary font-label text-label-sm" data-design-text-token="label-sm">
+              Guest session ready
+            </span>
+          </header>
+
+          <!-- State Preview Selector for Section 1 -->
+          <div class="flex flex-wrap items-center gap-gutter-xs pt-gutter-xs">
+            <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Session state:</span>
+            <button type="button" onclick="setWelcomeState(&#39;guest&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-high border border-outline-variant hover:border-secondary text-on-surface font-label text-label-sm" data-design-text-token="label-sm">Guest Created</button>
+            <button type="button" onclick="setWelcomeState(&#39;loading&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-high border border-outline-variant hover:border-secondary text-on-surface font-label text-label-sm" data-design-text-token="label-sm">Loading</button>
+            <button type="button" onclick="setWelcomeState(&#39;expired&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-high border border-outline-variant hover:border-secondary text-on-surface font-label text-label-sm" data-design-text-token="label-sm">401 Expired</button>
+            <button type="button" onclick="setWelcomeState(&#39;offline&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-high border border-outline-variant hover:border-secondary text-on-surface font-label text-label-sm" data-design-text-token="label-sm">Offline/Error</button>
+          </div>
+
+          <div id="welcome-alert-box" role="alert" class="hidden flex items-start gap-gutter-md p-gutter-md rounded bg-error-container text-on-error-container border border-error">
+            <span class="material-symbols-outlined text-[20px] shrink-0 mt-0.5" aria-hidden="true">error</span>
+            <span id="welcome-alert-text" class="font-body text-body-md flex-1" data-design-text-token="body-md"></span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md bg-surface-container-low border border-outline-variant rounded p-gutter-md">
+            <div class="flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Endpoint</span>
+              <span class="font-mono text-mono-sm text-secondary" data-design-text-token="mono-sm">POST /api/v1/accounts/guest-sessions</span>
+            </div>
+            <div class="flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Device &amp; Locale</span>
+              <span class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">dev_kna_94a2 · en-KE</span>
+            </div>
+          </div>
+
+          <footer class="flex flex-wrap items-center gap-gutter-md pt-gutter-xs">
+            <button type="button" onclick="setWelcomeState(&#39;guest&#39;)" class="inline-flex items-center justify-center gap-gutter-sm min-h-[44px] px-gutter-lg py-gutter-sm rounded bg-surface-container-high text-on-surface border border-outline-variant hover:border-secondary hover:text-secondary transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">person_outline</span>
+              <span class="font-label text-label-lg" data-design-text-token="label-lg">Continue as guest</span>
+            </button>
+            <button type="button" onclick="signInClient()" class="inline-flex items-center justify-center gap-gutter-sm min-h-[44px] px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary hover:bg-primary-hover hover:text-on-primary-hover transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">login</span>
+              <span class="font-label text-label-lg" data-design-text-token="label-lg">Sign in as client</span>
+            </button>
+          </footer>
+        </section>
+
+        <!-- 2. Route, Vehicle Tier, Terrain & Mode Setup Card -->
+        <section id="stage-setup" data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-surface-container border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-lg">
+          <header class="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div>
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Route, Tier &amp; Terrain Setup</h2>
+              <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+                Resolve coordinates before requesting a live backend quote.
+              </p>
+            </div>
+            <span id="setup-state-badge" class="px-gutter-md py-gutter-xs rounded-full bg-tertiary-container text-on-tertiary-container border border-tertiary font-label text-label-sm" data-design-text-token="label-sm">
+              Coordinates resolved
+            </span>
+          </header>
+
+          <!-- Pickup & Destination Inputs -->
+          <div class="flex flex-col gap-gutter-md">
+            <label class="flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Pickup location</span>
+                <span class="font-mono text-mono-sm text-secondary tabular-nums" data-design-text-token="mono-sm">-1.3127, 36.7885</span>
+              </div>
+              <div class="flex flex-wrap sm:flex-nowrap gap-gutter-sm">
+                <input id="input-pickup" type="text" value="Kibera Stage 42, Nairobi" placeholder="Type pickup or use voice assist" class="min-h-[44px] flex-1 rounded bg-surface-container-low border border-outline text-on-surface px-gutter-md py-gutter-sm font-body text-body-md focus:border-secondary focus:ring-1 focus:ring-secondary focus:outline-none">
+                <button type="button" onclick="useCurrentLocation()" class="inline-flex items-center justify-center gap-gutter-xs min-h-[44px] px-gutter-md rounded bg-secondary-container text-on-secondary-container border border-secondary hover:bg-secondary hover:text-on-secondary transition-colors duration-state-change shrink-0">
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">my_location</span>
+                  <span class="font-label text-label-sm" data-design-text-token="label-sm">Use current location</span>
+                </button>
+              </div>
+            </label>
+
+            <!-- Quick Preset Chips -->
+            <div class="flex flex-wrap items-center gap-gutter-xs">
+              <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Presets:</span>
+              <button type="button" onclick="applyPreset(&#39;Kenyatta National Hospital&#39;, &#39;-1.3013, 36.8070&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-high border border-outline-variant hover:border-secondary text-on-surface font-label text-label-sm" data-design-text-token="label-sm">KNH Hospital</button>
+              <button type="button" onclick="applyPreset(&#39;Gikomba Market Gate B&#39;, &#39;-1.2869, 36.8421&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-high border border-outline-variant hover:border-secondary text-on-surface font-label text-label-sm" data-design-text-token="label-sm">Gikomba Market</button>
+              <button type="button" onclick="applyPreset(&#39;Machakos Bus Station&#39;, &#39;-1.2886, 36.8318&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-high border border-outline-variant hover:border-secondary text-on-surface font-label text-label-sm" data-design-text-token="label-sm">Machakos Bus</button>
+            </div>
+
+            <label class="flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Destination</span>
+                <span id="dest-coords" class="font-mono text-mono-sm text-secondary tabular-nums" data-design-text-token="mono-sm">-1.3013, 36.8070</span>
+              </div>
+              <input id="input-destination" type="text" value="Kenyatta National Hospital" placeholder="Enter destination landmark or address" class="min-h-[44px] w-full rounded bg-surface-container-low border border-outline text-on-surface px-gutter-md py-gutter-sm font-body text-body-md focus:border-secondary focus:ring-1 focus:ring-secondary focus:outline-none">
+            </label>
+          </div>
+
+          <!-- Vehicle Tiers -->
+          <div class="flex flex-col gap-gutter-sm">
+            <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Vehicle tier</span>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-gutter-sm">
+              <button type="button" onclick="selectTier(this, &#39;Boda-Boda&#39;)" class="tier-btn min-h-[44px] p-gutter-md rounded bg-secondary-container text-on-secondary-container border border-secondary flex flex-col items-start gap-gutter-xs text-left">
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">two_wheeler</span>
+                <span class="font-label text-label-sm" data-design-text-token="label-sm">Boda-Boda</span>
+              </button>
+              <button type="button" onclick="selectTier(this, &#39;Small Car-Taxi&#39;)" class="tier-btn min-h-[44px] p-gutter-md rounded bg-surface-container-high text-on-surface border border-outline-variant hover:border-secondary flex flex-col items-start gap-gutter-xs text-left">
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">local_taxi</span>
+                <span class="font-label text-label-sm" data-design-text-token="label-sm">Small Car-Taxi</span>
+              </button>
+              <button type="button" onclick="selectTier(this, &#39;Minibus/Bus&#39;)" class="tier-btn min-h-[44px] p-gutter-md rounded bg-surface-container-high text-on-surface border border-outline-variant hover:border-secondary flex flex-col items-start gap-gutter-xs text-left">
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">directions_bus</span>
+                <span class="font-label text-label-sm" data-design-text-token="label-sm">Minibus/Bus</span>
+              </button>
+              <button type="button" onclick="selectTier(this, &#39;Cargo-Lorry&#39;)" class="tier-btn min-h-[44px] p-gutter-md rounded bg-surface-container-high text-on-surface border border-outline-variant hover:border-secondary flex flex-col items-start gap-gutter-xs text-left">
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">local_shipping</span>
+                <span class="font-label text-label-sm" data-design-text-token="label-sm">Cargo-Lorry</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Terrain & Order Mode -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+            <div class="flex flex-col gap-gutter-sm">
+              <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Terrain condition</span>
+              <div class="flex flex-wrap gap-gutter-xs">
+                <button type="button" onclick="selectTerrain(this, &#39;paved&#39;)" class="terrain-btn min-h-[44px] px-gutter-md rounded bg-secondary-container text-on-secondary-container border border-secondary font-label text-label-sm" data-design-text-token="label-sm">Paved</button>
+                <button type="button" onclick="selectTerrain(this, &#39;gravel&#39;)" class="terrain-btn min-h-[44px] px-gutter-md rounded bg-surface-container-high text-on-surface border border-outline-variant hover:border-secondary font-label text-label-sm" data-design-text-token="label-sm">Gravel</button>
+                <button type="button" onclick="selectTerrain(this, &#39;mud track&#39;)" class="terrain-btn min-h-[44px] px-gutter-md rounded bg-surface-container-high text-on-surface border border-outline-variant hover:border-secondary font-label text-label-sm" data-design-text-token="label-sm">Mud track</button>
+              </div>
+            </div>
+            <div class="flex flex-col gap-gutter-sm">
+              <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Order mode</span>
+              <div class="flex flex-wrap gap-gutter-xs">
+                <button type="button" onclick="selectOrderMode(this, &#39;Normal&#39;)" class="mode-btn min-h-[44px] px-gutter-md rounded bg-secondary-container text-on-secondary-container border border-secondary font-label text-label-sm" data-design-text-token="label-sm">Normal</button>
+                <button type="button" onclick="selectOrderMode(this, &#39;Emergency&#39;)" class="mode-btn min-h-[44px] px-gutter-md rounded bg-surface-container-high text-on-surface border border-outline-variant hover:border-error font-label text-label-sm" data-design-text-token="label-sm">Emergency</button>
+              </div>
+            </div>
+          </div>
+
+          <footer class="pt-gutter-sm border-t border-outline-variant flex flex-wrap items-center justify-between gap-gutter-md">
+            <span id="setup-summary-line" class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+              Boda-Boda · Paved · Normal mode
+            </span>
+            <button type="button" onclick="requestLiveQuote()" class="inline-flex items-center justify-center gap-gutter-sm min-h-[44px] px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary hover:bg-primary-hover hover:text-on-primary-hover transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">request_quote</span>
+              <span class="font-label text-label-lg" data-design-text-token="label-lg">Get live quote</span>
+            </button>
+          </footer>
+        </section>
+
+        <!-- 4. Quote & Review / Request Ride Card -->
+        <section id="stage-quote" data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-surface-container border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+          <header class="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div class="flex flex-col">
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Quote &amp; Review / Request Ride</h2>
+              <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">POST /api/v1/passenger/quotes &amp; /orders</span>
+            </div>
+            <span id="quote-honesty-badge" class="px-gutter-md py-gutter-xs rounded-full bg-tertiary-container text-on-tertiary-container border border-tertiary font-label text-label-sm" data-design-text-token="label-sm">
+              Live backend quote
+            </span>
+          </header>
+
+          <!-- Quote State Switcher -->
+          <div class="flex flex-wrap items-center gap-gutter-xs">
+            <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Quote state:</span>
+            <button type="button" onclick="setQuoteState(&#39;ready&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-high border border-outline-variant hover:border-secondary text-on-surface font-label text-label-sm" data-design-text-token="label-sm">Quote Ready</button>
+            <button type="button" onclick="setQuoteState(&#39;provisional&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-high border border-outline-variant hover:border-warning text-on-surface font-label text-label-sm" data-design-text-token="label-sm">Preview Estimate</button>
+            <button type="button" onclick="setQuoteState(&#39;expired&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-high border border-outline-variant hover:border-error text-on-surface font-label text-label-sm" data-design-text-token="label-sm">Expired</button>
+            <button type="button" onclick="setQuoteState(&#39;unavailable&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-high border border-outline-variant hover:border-error text-on-surface font-label text-label-sm" data-design-text-token="label-sm">422 Unavailable</button>
+          </div>
+
+          <!-- Fare & Telemetry Breakdown -->
+          <div class="grid grid-cols-3 gap-gutter-sm bg-surface-container-low border border-outline-variant rounded p-gutter-md">
+            <div class="flex flex-col">
+              <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Distance</span>
+              <span class="font-mono text-mono-md text-on-surface tabular-nums" data-design-text-token="mono-md">4.8 km</span>
+            </div>
+            <div class="flex flex-col">
+              <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Est. time</span>
+              <span class="font-mono text-mono-md text-on-surface tabular-nums" data-design-text-token="mono-md">14 min</span>
+            </div>
+            <div class="flex flex-col">
+              <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Total fare</span>
+              <span id="quote-total-fare" class="font-mono text-mono-md text-secondary tabular-nums" data-design-text-token="mono-md">KES 280</span>
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-gutter-xs text-body-md text-on-surface-variant font-body">
+            <div class="flex justify-between">
+              <span data-design-text-token="body-md">Base fare (Boda-Boda)</span>
+              <span class="font-mono text-mono-sm tabular-nums text-on-surface" data-design-text-token="mono-sm">KES 230</span>
+            </div>
+            <div class="flex justify-between">
+              <span data-design-text-token="body-md">Terrain adjustment (Paved)</span>
+              <span class="font-mono text-mono-sm tabular-nums text-on-surface" data-design-text-token="mono-sm">KES 50</span>
+            </div>
+            <div class="flex justify-between">
+              <span data-design-text-token="body-md">Quote expires_at</span>
+              <span id="quote-expiry" class="font-mono text-mono-sm tabular-nums text-secondary" data-design-text-token="mono-sm">12:34:00 UTC (Valid)</span>
+            </div>
+          </div>
+
+          <!-- Client-session requirement notice for Guests -->
+          <div id="guest-order-notice" role="alert" class="flex items-start gap-gutter-md p-gutter-md rounded bg-secondary-container text-on-secondary-container border border-secondary">
+            <span class="material-symbols-outlined text-[20px] shrink-0 mt-0.5" aria-hidden="true">info</span>
+            <div class="flex flex-col gap-gutter-xs flex-1">
+              <span class="font-body text-body-md" data-design-text-token="body-md">
+                Guest sessions are quote-capable only. Sign in as a client to persist this order with an Idempotency-Key.
+              </span>
+              <button type="button" onclick="signInClient()" class="self-start min-h-[44px] px-gutter-md rounded bg-surface-container text-secondary border border-secondary font-label text-label-sm" data-design-text-token="label-sm">
+                Sign in to request ride
+              </button>
+            </div>
+          </div>
+
+          <!-- Offline Outbox Queue Notice (Strict Data Honesty) -->
+          <div id="order-outbox-notice" role="status" class="hidden flex items-start gap-gutter-md p-gutter-md rounded bg-warning-container text-on-warning-container border border-warning">
+            <span class="material-symbols-outlined text-[20px] shrink-0 mt-0.5" aria-hidden="true">cloud_off</span>
+            <span class="font-body text-body-md flex-1" data-design-text-token="body-md">
+              Queued — not yet sent. Stored in durable offline outbox with Idempotency-Key. Never treated as confirmed until server responds.
+            </span>
+          </div>
+
+          <footer class="pt-gutter-sm border-t border-outline-variant flex flex-wrap items-center justify-between gap-gutter-md">
+            <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">Key: idem_kna_7f19c</span>
+            <button id="btn-confirm-request" type="button" onclick="submitRideOrder()" class="inline-flex items-center justify-center gap-gutter-sm min-h-[44px] px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary hover:bg-primary-hover hover:text-on-primary-hover transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">check_circle</span>
+              <span class="font-label text-label-lg" data-design-text-token="label-lg">Confirm request</span>
+            </button>
+          </footer>
+        </section>
+
+        <!-- 5. Finding a Driver & Pickup Card -->
+        <section id="stage-finding" data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-surface-container border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+          <header class="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div>
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Finding a Driver &amp; Pickup</h2>
+              <span class="font-mono text-mono-sm text-secondary tabular-nums" data-design-text-token="mono-sm">Order: ORD-KNA-88412</span>
+            </div>
+            <span id="driver-status-pill" class="px-gutter-md py-gutter-xs rounded-full bg-secondary-container text-on-secondary-container border border-secondary font-label text-label-sm" data-design-text-token="label-sm">
+              Assigned · En route
+            </span>
+          </header>
+
+          <div class="flex flex-wrap items-center gap-gutter-xs">
+            <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Dispatch state:</span>
+            <button type="button" onclick="setDriverState(&#39;awaiting&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-high border border-outline-variant hover:border-secondary text-on-surface font-label text-label-sm" data-design-text-token="label-sm">Awaiting Driver</button>
+            <button type="button" onclick="setDriverState(&#39;enroute&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-high border border-outline-variant hover:border-secondary text-on-surface font-label text-label-sm" data-design-text-token="label-sm">En Route</button>
+            <button type="button" onclick="setDriverState(&#39;stale&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-high border border-outline-variant hover:border-warning text-on-surface font-label text-label-sm" data-design-text-token="label-sm">ETA Stale</button>
+          </div>
+
+          <div id="driver-details-box" class="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm">
+            <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+              <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Driver ID: DRV-4491 (Verified)</span>
+              <span id="pickup-eta-value" class="font-mono text-mono-md text-tertiary tabular-nums" data-design-text-token="mono-md">Pickup ETA: 4 min</span>
+            </div>
+            <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+              Pickup landmark: Kibera Stage 42 — opposite TotalEnergies kiosk. No live map stream; telemetry polled via GET /api/v1/telemetry/pickup-eta/TRP-9021.
+            </p>
+          </div>
+
+          <footer class="pt-gutter-sm border-t border-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
+            <button type="button" onclick="pollOrderStatus()" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded bg-surface-container-high border border-outline-variant hover:border-secondary text-on-surface font-label text-label-sm">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">refresh</span>
+              <span data-design-text-token="label-sm">Poll order &amp; ETA</span>
+            </button>
+            <button type="button" onclick="cancelOrder()" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded bg-error-container text-on-error-container border border-error hover:bg-error hover:text-on-error font-label text-label-sm transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">cancel</span>
+              <span data-design-text-token="label-sm">Cancel order</span>
+            </button>
+          </footer>
+        </section>
+
+        <!-- 6. Active Trip ("Journey in progress") Card -->
+        <section id="stage-active" data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-surface-container border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+          <header class="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-tertiary text-[24px]" aria-hidden="true">route</span>
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Journey in progress</h2>
+            </div>
+            <span class="px-gutter-md py-gutter-xs rounded-full bg-tertiary-container text-on-tertiary-container border border-tertiary font-label text-label-sm" data-design-text-token="label-sm">
+              Verified active
+            </span>
+          </header>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md bg-surface-container-low border border-outline-variant rounded p-gutter-md">
+            <div class="flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Support reference</span>
+              <span class="font-mono text-mono-md text-on-surface tabular-nums" data-design-text-token="mono-md">ORD-KNA-88412</span>
+            </div>
+            <div class="flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Backend polling</span>
+              <span class="font-mono text-mono-md text-secondary tabular-nums" data-design-text-token="mono-md">Synced 12:24:10 UTC</span>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-gutter-md">
+            <button type="button" onclick="readTripSummary()" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded bg-secondary-container text-on-secondary-container border border-secondary hover:bg-secondary hover:text-on-secondary font-label text-label-sm transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">volume_up</span>
+              <span data-design-text-token="label-sm">Read verified status</span>
+            </button>
+            <button type="button" onclick="openModal(&#39;sos-modal&#39;)" class="inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md rounded bg-error text-on-error hover:bg-primary-hover hover:text-on-primary-hover font-label text-label-sm transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">sos</span>
+              <span data-design-text-token="label-sm">Helpline / SOS</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- 7. Payment & Receipt Card -->
+        <section id="stage-payment" data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-surface-container border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+          <header class="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div>
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Payment &amp; Receipt</h2>
+              <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">Fare due: KES 280 (28,000 minor units)</span>
+            </div>
+            <span id="payment-status-pill" class="px-gutter-md py-gutter-xs rounded-full bg-surface-container-high text-on-surface border border-outline-variant font-label text-label-sm" data-design-text-token="label-sm">
+              Ready
+            </span>
+          </header>
+
+          <!-- Payment Method Switcher: M-Pesa STK Push vs Cash -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
+            <button type="button" onclick="selectPaymentMethod(&#39;mpesa&#39;)" id="pay-tab-mpesa" class="min-h-[44px] p-gutter-md rounded bg-secondary-container text-on-secondary-container border border-secondary flex items-center gap-gutter-sm text-left">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">phone_android</span>
+              <span class="font-label text-label-lg" data-design-text-token="label-lg">M-Pesa STK Push</span>
+            </button>
+            <button type="button" onclick="selectPaymentMethod(&#39;cash&#39;)" id="pay-tab-cash" class="min-h-[44px] p-gutter-md rounded bg-surface-container-high text-on-surface border border-outline-variant hover:border-secondary flex items-center gap-gutter-sm text-left">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">payments</span>
+              <span class="font-label text-label-lg" data-design-text-token="label-lg">Cash (Non-online)</span>
+            </button>
+          </div>
+
+          <!-- M-Pesa STK Push Panel -->
+          <div id="panel-mpesa" class="flex flex-col gap-gutter-md">
+            <label class="flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">M-Pesa E.164 Phone</span>
+              <input id="input-mpesa-phone" type="tel" value="+254712345678" inputmode="tel" class="min-h-[44px] w-full rounded bg-surface-container-low border border-outline text-on-surface px-gutter-md py-gutter-sm font-mono text-mono-md tabular-nums focus:border-secondary focus:ring-1 focus:ring-secondary focus:outline-none">
+              <span class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+                STK checkout requires live connectivity and is never queued offline.
+              </span>
+            </label>
+
+            <div class="flex flex-wrap items-center gap-gutter-sm">
+              <button type="button" onclick="triggerStkPush()" class="inline-flex items-center justify-center gap-gutter-sm min-h-[44px] px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary hover:bg-primary-hover hover:text-on-primary-hover transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">send_to_mobile</span>
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">Send M-Pesa STK push</span>
+              </button>
+              <button type="button" onclick="reconcileStkIntent()" class="inline-flex items-center justify-center gap-gutter-sm min-h-[44px] px-gutter-md py-gutter-sm rounded bg-surface-container-high text-on-surface border border-outline-variant hover:border-secondary transition-colors duration-state-change">
+                <span class="font-label text-label-sm" data-design-text-token="label-sm">Reconcile intent</span>
+              </button>
+            </div>
+
+            <div id="mpesa-receipt-box" class="hidden p-gutter-md rounded bg-success-container text-on-success-container border border-success flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-lg" data-design-text-token="label-lg">Payment succeeded — Receipt secured</span>
+              <span class="font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">Provider Ref: QK94L8M2P1 · KES 280.00</span>
+            </div>
+          </div>
+
+          <!-- Cash Panel -->
+          <div id="panel-cash" class="hidden p-gutter-md rounded bg-surface-container-low border border-outline-variant flex flex-col gap-gutter-xs">
+            <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Cash handoff to driver</span>
+            <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+              Pay KES 280 directly in cash. Cash is not processed as an online payment gateway transaction.
+            </p>
+          </div>
+        </section>
+
+        <!-- 8. Trip Completion & Post-Trip Actions Card -->
+        <section id="stage-complete" data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-surface-container border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+          <header class="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div>
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Trip Completion &amp; Post-Trip</h2>
+              <span class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">Terminal status verified via backend order refresh</span>
+            </div>
+            <span class="px-gutter-md py-gutter-xs rounded-full bg-success-container text-on-success-container border border-success font-label text-label-sm" data-design-text-token="label-sm">
+              Completed
+            </span>
+          </header>
+
+          <!-- Rating 1-5 -->
+          <div class="flex flex-col gap-gutter-sm bg-surface-container-low border border-outline-variant rounded p-gutter-md">
+            <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Rate your trip (1–5)</span>
+            <div class="flex flex-wrap items-center gap-gutter-xs">
+              <button type="button" onclick="selectRating(1)" class="rate-btn min-h-[44px] min-w-[44px] rounded bg-surface-container-high border border-outline-variant text-on-surface font-mono text-mono-md">1</button>
+              <button type="button" onclick="selectRating(2)" class="rate-btn min-h-[44px] min-w-[44px] rounded bg-surface-container-high border border-outline-variant text-on-surface font-mono text-mono-md">2</button>
+              <button type="button" onclick="selectRating(3)" class="rate-btn min-h-[44px] min-w-[44px] rounded bg-surface-container-high border border-outline-variant text-on-surface font-mono text-mono-md">3</button>
+              <button type="button" onclick="selectRating(4)" class="rate-btn min-h-[44px] min-w-[44px] rounded bg-surface-container-high border border-outline-variant text-on-surface font-mono text-mono-md">4</button>
+              <button type="button" onclick="selectRating(5)" class="rate-btn min-h-[44px] min-w-[44px] rounded bg-secondary-container border border-secondary text-on-secondary-container font-mono text-mono-md">5</button>
+            </div>
+            <input type="text" placeholder="Optional review note (consent required to submit)" class="min-h-[44px] w-full rounded bg-surface-container border border-outline text-on-surface px-gutter-md py-gutter-sm font-body text-body-md focus:border-secondary focus:ring-1 focus:ring-secondary focus:outline-none">
+            <label class="flex items-center gap-gutter-sm min-h-[44px] cursor-pointer">
+              <input type="checkbox" checked class="w-5 h-5 rounded border-outline bg-surface-container text-secondary focus:ring-secondary">
+              <span class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">I consent to submit this review with order ORD-KNA-88412</span>
+            </label>
+          </div>
+
+          <footer class="flex flex-wrap items-center gap-gutter-sm pt-gutter-xs">
+            <button type="button" onclick="submitPostTripAction(&#39;Review submitted · ID REV-3091&#39;)" class="min-h-[44px] px-gutter-md rounded bg-primary text-on-primary hover:bg-primary-hover hover:text-on-primary-hover font-label text-label-lg transition-colors duration-state-change" data-design-text-token="label-lg">
+              Submit review
+            </button>
+            <button type="button" onclick="submitPostTripAction(&#39;Complaint logged · ID CMP-7721 (/helpline/complaints/CMP-7721)&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-high text-on-surface border border-outline-variant hover:border-secondary font-label text-label-sm" data-design-text-token="label-sm">
+              Report a problem
+            </button>
+            <button type="button" onclick="submitPostTripAction(&#39;Support ticket · ID TKT-5518 (/growth-support/support/tickets/TKT-5518)&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-high text-on-surface border border-outline-variant hover:border-secondary font-label text-label-sm" data-design-text-token="label-sm">
+              Support ticket
+            </button>
+            <button type="button" onclick="jumpToStage(&#39;stage-setup&#39;)" class="min-h-[44px] px-gutter-md rounded bg-secondary-container text-on-secondary-container border border-secondary font-label text-label-sm" data-design-text-token="label-sm">
+              Book another ride
+            </button>
+          </footer>
+          <p id="post-trip-feedback" class="hidden font-mono text-mono-sm text-tertiary" data-design-text-token="mono-sm"></p>
+        </section>
+
+      </div>
+
+      <!-- Secondary Column: 3. Audio / Voice Assist & Resilience Boundary (Right / Sticky on Desktop) -->
+      <aside class="lg:col-span-5 flex flex-col gap-gutter-xl lg:sticky lg:top-32">
+
+        <!-- 3. Audio / Voice Assist Card -->
+        <section id="stage-voice" data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-surface-container border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+          <header class="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-secondary text-[22px]" aria-hidden="true">record_voice_over</span>
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Audio / Voice Assist</h2>
+            </div>
+            <button id="btn-voice-readout" type="button" onclick="toggleVoiceReadout()" aria-pressed="true" class="min-h-[44px] px-gutter-md rounded-full bg-secondary-container text-on-secondary-container border border-secondary font-label text-label-sm" data-design-text-token="label-sm">
+              Voice Readout: On
+            </button>
+          </header>
+
+          <!-- Read Trip Summary & Visible Transcript Fallback -->
+          <button type="button" onclick="readTripSummary()" class="inline-flex items-center justify-center gap-gutter-sm min-h-[44px] px-gutter-lg py-gutter-sm rounded bg-secondary-container text-on-secondary-container border border-secondary hover:bg-secondary hover:text-on-secondary transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">volume_up</span>
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Read trip summary</span>
+          </button>
+
+          <div class="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-sm text-secondary" data-design-text-token="label-sm">Visible readout transcript</span>
+            <p id="voice-readout-transcript" class="font-body text-body-md text-on-surface" data-design-text-token="body-md">
+              Pickup: Kibera Stage 42. Destination: Kenyatta National Hospital. Boda-Boda, 4.8 km, est. 14 min, KES 280.
+            </p>
+          </div>
+
+          <!-- Voice Dictation Flow (Never auto-applied) -->
+          <div class="border-t border-outline-variant pt-gutter-md flex flex-col gap-gutter-md">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Voice dictation (Review before applying)</span>
+            </div>
+            <div class="grid grid-cols-2 gap-gutter-sm">
+              <button type="button" onclick="selectVoiceTarget(&#39;pickup&#39;)" id="voice-target-pickup" class="min-h-[44px] px-gutter-md rounded bg-secondary-container text-on-secondary-container border border-secondary font-label text-label-sm" data-design-text-token="label-sm">Target: Pickup</button>
+              <button type="button" onclick="selectVoiceTarget(&#39;destination&#39;)" id="voice-target-dest" class="min-h-[44px] px-gutter-md rounded bg-surface-container-high text-on-surface border border-outline-variant font-label text-label-sm" data-design-text-token="label-sm">Target: Destination</button>
+            </div>
+            <button type="button" onclick="simulateDictation()" class="inline-flex items-center justify-center gap-gutter-sm min-h-[44px] px-gutter-md rounded bg-surface-container-high text-on-surface border border-outline-variant hover:border-secondary font-label text-label-lg">
+              <span class="material-symbols-outlined text-secondary text-[20px]" aria-hidden="true">mic</span>
+              <span id="btn-speak-label" data-design-text-token="label-lg">Speak Pickup</span>
+            </button>
+
+            <div class="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm">
+              <span class="font-label text-label-sm text-warning" data-design-text-token="label-sm">Transcript awaiting confirmation</span>
+              <p id="dictation-transcript" class="font-mono text-mono-md text-on-surface" data-design-text-token="mono-md">
+                &#34;Adams Arcade Roundabout&#34;
+              </p>
+              <div class="flex flex-wrap gap-gutter-sm">
+                <button type="button" onclick="confirmDictation()" class="min-h-[44px] px-gutter-md rounded bg-tertiary text-on-tertiary font-label text-label-sm" data-design-text-token="label-sm">Confirm</button>
+                <button type="button" onclick="retakeDictation()" class="min-h-[44px] px-gutter-md rounded bg-surface-container-high text-on-surface border border-outline-variant font-label text-label-sm" data-design-text-token="label-sm">Retake</button>
+              </div>
+            </div>
+
+            <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+              Offline stops active recognition, retains transcript for manual review, and falls back to USSD *384*88# / SMS. Server transcription (/api/v1/speech/transcribe) uses an opaque attachment reference.
+            </p>
+          </div>
+        </section>
+
+      </aside>
+
+    </main>
+  </div>
+
+  <!-- 62-Language Searchable Catalog Modal -->
+  <div id="language-modal" class="hidden fixed inset-0 z-50 bg-surface/90 flex items-center justify-center p-page-margin" role="dialog" aria-modal="true" aria-labelledby="lang-modal-title">
+    <div class="bg-surface-container border border-outline-variant rounded-md w-full max-w-2xl max-h-[751px] flex flex-col overflow-hidden" data-stitch-vh="max-h-[751px]===max-h-[85vh]">
+      <header class="p-gutter-lg border-b border-outline-variant flex items-center justify-between gap-gutter-md">
+        <div>
+          <h2 id="lang-modal-title" class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">62-Language Catalog</h2>
+          <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">GET /api/v1/i18n/languages</span>
+        </div>
+        <button type="button" onclick="closeModal(&#39;language-modal&#39;)" aria-label="Close language switcher" class="min-h-[44px] min-w-[44px] rounded bg-surface-container-high border border-outline-variant text-on-surface flex items-center justify-center">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+        </button>
+      </header>
+      <div class="p-gutter-lg border-b border-outline-variant">
+        <input id="lang-search-input" type="search" oninput="filterLanguages(this.value)" placeholder="Search 62 languages by name, endonym, or code (e.g. sw, Kiswahili, luo)..." class="min-h-[44px] w-full rounded bg-surface-container-low border border-outline text-on-surface px-gutter-md py-gutter-sm font-body text-body-md focus:border-secondary focus:ring-1 focus:ring-secondary focus:outline-none">
+      </div>
+      <div id="lang-list-container" class="p-gutter-lg overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm"></div>
+    </div>
+  </div>
+
+  <!-- Session & 401 Recovery Modal -->
+  <div id="session-modal" class="hidden fixed inset-0 z-50 bg-surface/90 flex items-center justify-center p-page-margin" role="dialog" aria-modal="true" aria-labelledby="session-modal-title">
+    <div class="bg-surface-container border border-outline-variant rounded-md w-full max-w-md p-gutter-lg flex flex-col gap-gutter-md">
+      <header class="flex items-center justify-between">
+        <h2 id="session-modal-title" class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Session &amp; Recovery</h2>
+        <button type="button" onclick="closeModal(&#39;session-modal&#39;)" aria-label="Close session dialog" class="min-h-[44px] min-w-[44px] rounded bg-surface-container-high border border-outline-variant text-on-surface flex items-center justify-center">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+        </button>
+      </header>
+      <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+        No tokens or secrets are displayed. Recover an expired 401 session or upgrade from Guest to Authenticated Client to persist ride orders.
+      </p>
+      <div class="flex flex-col gap-gutter-sm">
+        <button type="button" onclick="setWelcomeState(&#39;guest&#39;); closeModal(&#39;session-modal&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-high border border-outline-variant text-on-surface font-label text-label-lg">Continue / Recover Guest Session</button>
+        <button type="button" onclick="signInClient(); closeModal(&#39;session-modal&#39;)" class="min-h-[44px] px-gutter-md rounded bg-primary text-on-primary font-label text-label-lg">Sign in as Authenticated Client</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SOS / Helpline Modal -->
+  <div id="sos-modal" class="hidden fixed inset-0 z-50 bg-surface/90 flex items-center justify-center p-page-margin" role="dialog" aria-modal="true" aria-labelledby="sos-modal-title">
+    <div class="bg-surface-container border border-error rounded-md w-full max-w-md p-gutter-lg flex flex-col gap-gutter-md">
+      <header class="flex items-center justify-between">
+        <div class="flex items-center gap-gutter-sm text-error">
+          <span class="material-symbols-outlined text-[24px]" aria-hidden="true">sos</span>
+          <h2 id="sos-modal-title" class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Emergency SOS &amp; Helpline</h2>
+        </div>
+        <button type="button" onclick="closeModal(&#39;sos-modal&#39;)" aria-label="Close SOS dialog" class="min-h-[44px] min-w-[44px] rounded bg-surface-container-high border border-outline-variant text-on-surface flex items-center justify-center">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+        </button>
+      </header>
+      <p id="sos-status-copy" class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+        Opens a priority helpline session (POST /api/v1/helpline/sessions, urgency: &#34;sos&#34;). When offline, dial *384*88# or send SMS without claiming an online session opened.
+      </p>
+      <div class="flex flex-wrap gap-gutter-sm">
+        <button type="button" onclick="triggerSosSession()" class="min-h-[44px] px-gutter-lg rounded bg-error text-on-error font-label text-label-lg">Open SOS session</button>
+        <button type="button" onclick="closeModal(&#39;sos-modal&#39;)" class="min-h-[44px] px-gutter-md rounded bg-surface-container-high border border-outline-variant text-on-surface font-label text-label-sm">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    var KONA_LANGUAGES = [
+      { code: 'en', name: 'English', endonym: 'English', flag: '🇰🇪/🇬🇧', region: 'Regional Priority' },
+      { code: 'sw', name: 'Swahili', endonym: 'Kiswahili', flag: '🇰🇪/🇹🇿', region: 'Regional Priority' },
+      { code: 'fr', name: 'French', endonym: 'Français', flag: '🇨🇩/🇫🇷', region: 'Regional Priority' },
+      { code: 'ln', name: 'Lingala', endonym: 'Lingála', flag: '🇨🇩', region: 'East & Central Africa' },
+      { code: 'lg', name: 'Luganda', endonym: 'Oluganda', flag: '🇺🇬', region: 'East & Central Africa' },
+      { code: 'tuv', name: 'Turkana', endonym: 'Ngaturkana', flag: '🇰🇪', region: 'East & Central Africa' },
+      { code: 'ki', name: 'Kikuyu', endonym: 'Gĩkũyũ', flag: '🇰🇪', region: 'East & Central Africa' },
+      { code: 'luo', name: 'Dholuo', endonym: 'Dholuo', flag: '🇰🇪', region: 'East & Central Africa' },
+      { code: 'luy', name: 'Luhya', endonym: 'Oluluhya', flag: '🇰🇪', region: 'East & Central Africa' },
+      { code: 'kln', name: 'Kalenjin', endonym: 'Kalenjin', flag: '🇰🇪', region: 'East & Central Africa' },
+      { code: 'so', name: 'Somali', endonym: 'Af-Soomaali', flag: '🇸🇴/🇰🇪', region: 'Horn & Nile' },
+      { code: 'apd', name: 'Sudanese Arabic', endonym: 'عربي سوداني', flag: '🇸🇩', region: 'Horn & Nile' },
+      { code: 'pga', name: 'Juba Arabic', endonym: 'عربي جوبا', flag: '🇸🇸', region: 'Horn & Nile' },
+      { code: 'din', name: 'Dinka', endonym: 'Thuɔŋjäŋ', flag: '🇸🇸', region: 'Horn & Nile' },
+      { code: 'nus', name: 'Nuer', endonym: 'Thok Naath', flag: '🇸🇸', region: 'Horn & Nile' },
+      { code: 'rw', name: 'Kinyarwanda', endonym: 'Ikinyarwanda', flag: '🇷🇼', region: 'East & Central Africa' },
+      { code: 'rn', name: 'Kirundi', endonym: 'Ikirundi', flag: '🇧🇮', region: 'East & Central Africa' },
+      { code: 'nnb', name: 'Kinande/Lukonzo', endonym: 'Kinande / Olukonzo', flag: '🇨🇩/🇺🇬', region: 'East & Central Africa' },
+      { code: 'am', name: 'Amharic', endonym: 'አማርኛ', flag: '🇪🇹', region: 'Horn & Nile' },
+      { code: 'ha', name: 'Hausa', endonym: 'Harshen Hausa', flag: '🇳🇬', region: 'West & Southern Africa' },
+      { code: 'yo', name: 'Yoruba', endonym: 'Èdè Yorùbá', flag: '🇳🇬', region: 'West & Southern Africa' },
+      { code: 'ig', name: 'Igbo', endonym: 'Asụsụ Igbo', flag: '🇳🇬', region: 'West & Southern Africa' },
+      { code: 'zu', name: 'Zulu', endonym: 'isiZulu', flag: '🇿🇦', region: 'West & Southern Africa' },
+      { code: 'xh', name: 'Xhosa', endonym: 'isiXhosa', flag: '🇿🇦', region: 'West & Southern Africa' },
+      { code: 'sn', name: 'Shona', endonym: 'chiShona', flag: '🇿🇼', region: 'West & Southern Africa' },
+      { code: 'ny', name: 'Chichewa', endonym: 'Chichewa', flag: '🇲🇼', region: 'West & Southern Africa' },
+      { code: 'mg', name: 'Malagasy', endonym: 'Malagasy', flag: '🇲🇬', region: 'West & Southern Africa' },
+      { code: 'ti', name: 'Tigrinya', endonym: 'ትግርኛ', flag: '🇪🇷/🇪🇹', region: 'Horn & Nile' },
+      { code: 'om', name: 'Oromo', endonym: 'Afaan Oromoo', flag: '🇪🇹', region: 'Horn & Nile' },
+      { code: 'es', name: 'Spanish', endonym: 'Español', flag: '🇪🇸', region: 'Global' },
+      { code: 'pt', name: 'Portuguese', endonym: 'Português', flag: '🇵🇹/🇧🇷', region: 'Global' },
+      { code: 'ar', name: 'Arabic', endonym: 'العربية', flag: '🇸🇦', region: 'Global' },
+      { code: 'zh', name: 'Chinese', endonym: '中文', flag: '🇨🇳', region: 'Global' },
+      { code: 'hi', name: 'Hindi', endonym: 'हिन्दी', flag: '🇮🇳', region: 'Global' },
+      { code: 'ru', name: 'Russian', endonym: 'Русский', flag: '🇷🇺', region: 'Global' },
+      { code: 'de', name: 'German', endonym: 'Deutsch', flag: '🇩🇪', region: 'Global' },
+      { code: 'ja', name: 'Japanese', endonym: '日本語', flag: '🇯🇵', region: 'Global' },
+      { code: 'ko', name: 'Korean', endonym: '한국어', flag: '🇰🇷', region: 'Global' },
+      { code: 'it', name: 'Italian', endonym: 'Italiano', flag: '🇮🇹', region: 'Global' },
+      { code: 'nl', name: 'Dutch', endonym: 'Nederlands', flag: '🇳🇱', region: 'Global' },
+      { code: 'tr', name: 'Turkish', endonym: 'Türkçe', flag: '🇹🇷', region: 'Global' },
+      { code: 'vi', name: 'Vietnamese', endonym: 'Tiếng Việt', flag: '🇻🇳', region: 'Global' },
+      { code: 'th', name: 'Thai', endonym: 'ไทย', flag: '🇹🇭', region: 'Global' },
+      { code: 'id', name: 'Indonesian', endonym: 'Bahasa Indonesia', flag: '🇮🇩', region: 'Global' },
+      { code: 'ms', name: 'Malay', endonym: 'Bahasa Melayu', flag: '🇲🇾', region: 'Global' },
+      { code: 'pl', name: 'Polish', endonym: 'Polski', flag: '🇵🇱', region: 'Global' },
+      { code: 'uk', name: 'Ukrainian', endonym: 'Українська', flag: '🇺🇦', region: 'Global' },
+      { code: 'ro', name: 'Romanian', endonym: 'Română', flag: '🇷🇴', region: 'Global' },
+      { code: 'el', name: 'Greek', endonym: 'Ελληνικά', flag: '🇬🇷', region: 'Global' },
+      { code: 'cs', name: 'Czech', endonym: 'Čeština', flag: '🇨🇿', region: 'Global' },
+      { code: 'sv', name: 'Swedish', endonym: 'Svenska', flag: '🇸🇪', region: 'Global' },
+      { code: 'da', name: 'Danish', endonym: 'Dansk', flag: '🇩🇰', region: 'Global' },
+      { code: 'fi', name: 'Finnish', endonym: 'Suomi', flag: '🇫🇮', region: 'Global' },
+      { code: 'no', name: 'Norwegian', endonym: 'Norsk', flag: '🇳🇴', region: 'Global' },
+      { code: 'hu', name: 'Hungarian', endonym: 'Magyar', flag: '🇭🇺', region: 'Global' },
+      { code: 'he', name: 'Hebrew', endonym: 'עברית', flag: '🇮🇱', region: 'Global' },
+      { code: 'fa', name: 'Persian', endonym: 'فارسی', flag: '🇮🇷', region: 'Global' },
+      { code: 'ur', name: 'Urdu', endonym: 'اردو', flag: '🇵🇰', region: 'Global' },
+      { code: 'bn', name: 'Bengali', endonym: 'বাংলা', flag: '🇧🇩', region: 'Global' },
+      { code: 'ta', name: 'Tamil', endonym: 'தமிழ்', flag: '🇮🇳', region: 'Global' },
+      { code: 'te', name: 'Telugu', endonym: 'తెలుగు', flag: '🇮🇳', region: 'Global' },
+      { code: 'mr', name: 'Marathi', endonym: 'मराठी', flag: '🇮🇳', region: 'Global' }
+    ];
+
+    var appState = {
+      online: true,
+      outboxCount: 0,
+      authenticated: false,
+      voiceReadout: true,
+      voiceTarget: 'pickup',
+      tier: 'Boda-Boda',
+      terrain: 'paved',
+      mode: 'Normal'
+    };
+
+    function renderLanguages(filter) {
+      var container = document.getElementById('lang-list-container');
+      var q = (filter || '').toLowerCase();
+      var items = KONA_LANGUAGES.filter(function(l) {
+        return l.name.toLowerCase().indexOf(q) !== -1 ||
+               l.endonym.toLowerCase().indexOf(q) !== -1 ||
+               l.code.toLowerCase().indexOf(q) !== -1;
+      });
+      container.innerHTML = items.map(function(l) {
+        return '<button type="button" onclick="pickLanguage(\'' + l.code + '\', \'' + l.endonym.replace(/'/g, '') + '\')" class="min-h-[44px] p-gutter-md rounded bg-surface-container-low border border-outline-variant hover:border-secondary flex items-center justify-between gap-gutter-sm text-left">' +
+          '<div class="flex flex-col">' +
+            '<span class="font-label text-label-lg text-on-surface">' + l.flag + ' ' + l.endonym + '</span>' +
+            '<span class="font-body text-body-md text-on-surface-variant">' + l.name + ' · ' + l.region + '</span>' +
+          '</div>' +
+          '<span class="font-mono text-mono-sm text-secondary">' + l.code + '</span>' +
+        '</button>';
+      }).join('');
+    }
+
+    function pickLanguage(code, endonym) {
+      document.getElementById('header-lang-label').textContent = code.toUpperCase() + ' · ' + endonym;
+      closeModal('language-modal');
+    }
+
+    function filterLanguages(val) { renderLanguages(val); }
+
+    function openModal(id) {
+      if (id === 'language-modal') renderLanguages('');
+      document.getElementById(id).classList.remove('hidden');
+    }
+    function closeModal(id) {
+      document.getElementById(id).classList.add('hidden');
+    }
+
+    function toggleConnectivity() {
+      appState.online = !appState.online;
+      var btn = document.getElementById('btn-connectivity-toggle');
+      var dot = document.getElementById('conn-dot');
+      var lbl = document.getElementById('conn-label');
+      var outboxNotice = document.getElementById('order-outbox-notice');
+      if (appState.online) {
+        btn.className = 'inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md py-gutter-xs rounded-full bg-tertiary-container text-on-tertiary-container border border-tertiary transition-colors duration-state-change';
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-tertiary shrink-0';
+        lbl.textContent = 'Online';
+        outboxNotice.classList.add('hidden');
+      } else {
+        btn.className = 'inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-md py-gutter-xs rounded-full bg-warning-container text-on-warning-container border border-warning transition-colors duration-state-change';
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-warning shrink-0';
+        lbl.textContent = 'Offline Queued';
+        outboxNotice.classList.remove('hidden');
+      }
+    }
+
+    function toggleA11y(mode) {
+      var html = document.documentElement;
+      var btn = document.getElementById('toggle-' + mode);
+      var active = html.classList.toggle(mode);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      var labelMap = {
+        'low-data': 'Low-Data: ' + (active ? 'On' : 'Off'),
+        'high-contrast': 'High-Contrast: ' + (active ? 'On' : 'Off'),
+        'reduce-motion': 'Reduce Motion (0ms): ' + (active ? 'On' : 'Off')
+      };
+      btn.querySelector('span:last-child').textContent = labelMap[mode];
+      if (active) {
+        btn.classList.add('border-secondary', 'text-secondary');
+      } else {
+        btn.classList.remove('border-secondary', 'text-secondary');
+      }
+    }
+
+    function jumpToStage(id) {
+      var el = document.getElementById(id);
+      if (el) el.scrollIntoView({ behavior: document.documentElement.classList.contains('reduce-motion') ? 'auto' : 'smooth', block: 'start' });
+    }
+
+    function setWelcomeState(state) {
+      var pill = document.getElementById('welcome-state-pill');
+      var box = document.getElementById('welcome-alert-box');
+      var txt = document.getElementById('welcome-alert-text');
+      box.classList.add('hidden');
+      if (state === 'loading') {
+        pill.textContent = 'Creating guest session...';
+      } else if (state === 'guest') {
+        pill.textContent = 'Guest session created';
+        appState.authenticated = false;
+        document.getElementById('header-session-label').textContent = 'Guest (Quote-only)';
+        document.getElementById('guest-order-notice').classList.remove('hidden');
+      } else if (state === 'expired') {
+        pill.textContent = 'Session expired (401)';
+        box.classList.remove('hidden');
+        txt.textContent = '401 Session expired. Recover your guest session or sign in as an authenticated client.';
+      } else if (state === 'offline') {
+        pill.textContent = 'Offline / Error';
+        box.classList.remove('hidden');
+        txt.textContent = 'Network unavailable. Use *384*88# USSD fallback or retry when online.';
+      }
+    }
+
+    function signInClient() {
+      appState.authenticated = true;
+      document.getElementById('header-session-label').textContent = 'Authenticated Client';
+      document.getElementById('welcome-state-pill').textContent = 'Client session active';
+      document.getElementById('guest-order-notice').classList.add('hidden');
+    }
+
+    function useCurrentLocation() {
+      document.getElementById('input-pickup').value = 'GPS Resolved: Kibera Stage 42';
+      document.getElementById('setup-state-badge').textContent = 'GPS coordinates verified';
+    }
+
+    function applyPreset(name, coords) {
+      document.getElementById('input-destination').value = name;
+      document.getElementById('dest-coords').textContent = coords;
+    }
+
+    function updateSetupSummary() {
+      document.getElementById('setup-summary-line').textContent = appState.tier + ' · ' + appState.terrain + ' · ' + appState.mode + ' mode';
+    }
+
+    function selectTier(btn, tier) {
+      appState.tier = tier;
+      document.querySelectorAll('.tier-btn').forEach(function(b) {
+        b.className = 'tier-btn min-h-[44px] p-gutter-md rounded bg-surface-container-high text-on-surface border border-outline-variant hover:border-secondary flex flex-col items-start gap-gutter-xs text-left';
+      });
+      btn.className = 'tier-btn min-h-[44px] p-gutter-md rounded bg-secondary-container text-on-secondary-container border border-secondary flex flex-col items-start gap-gutter-xs text-left';
+      updateSetupSummary();
+    }
+
+    function selectTerrain(btn, terrain) {
+      appState.terrain = terrain;
+      document.querySelectorAll('.terrain-btn').forEach(function(b) {
+        b.className = 'terrain-btn min-h-[44px] px-gutter-md rounded bg-surface-container-high text-on-surface border border-outline-variant hover:border-secondary font-label text-label-sm';
+      });
+      btn.className = 'terrain-btn min-h-[44px] px-gutter-md rounded bg-secondary-container text-on-secondary-container border border-secondary font-label text-label-sm';
+      updateSetupSummary();
+    }
+
+    function selectOrderMode(btn, mode) {
+      appState.mode = mode;
+      document.querySelectorAll('.mode-btn').forEach(function(b) {
+        b.className = 'mode-btn min-h-[44px] px-gutter-md rounded bg-surface-container-high text-on-surface border border-outline-variant hover:border-secondary font-label text-label-sm';
+      });
+      btn.className = 'mode-btn min-h-[44px] px-gutter-md rounded bg-secondary-container text-on-secondary-container border border-secondary font-label text-label-sm';
+      updateSetupSummary();
+    }
+
+    function requestLiveQuote() {
+      setQuoteState(appState.online ? 'ready' : 'provisional');
+      jumpToStage('stage-quote');
+    }
+
+    function setQuoteState(state) {
+      var badge = document.getElementById('quote-honesty-badge');
+      var exp = document.getElementById('quote-expiry');
+      if (state === 'ready') {
+        badge.textContent = 'Live backend quote';
+        exp.textContent = '12:34:00 UTC (Valid)';
+      } else if (state === 'provisional') {
+        badge.textContent = 'Provisional preview';
+        exp.textContent = 'Not a binding live quote';
+      } else if (state === 'expired') {
+        badge.textContent = 'Quote expired';
+        exp.textContent = 'Expired — re-quote required';
+      } else if (state === 'unavailable') {
+        badge.textContent = 'Unavailable (422)';
+        exp.textContent = 'Route outside service zone';
+      }
+    }
+
+    function submitRideOrder() {
+      if (!appState.online) {
+        appState.outboxCount += 1;
+        document.getElementById('outbox-counter').textContent = String(appState.outboxCount);
+        document.getElementById('order-outbox-notice').classList.remove('hidden');
+        return;
+      }
+      if (!appState.authenticated) {
+        document.getElementById('guest-order-notice').classList.remove('hidden');
+        return;
+      }
+      jumpToStage('stage-finding');
+    }
+
+    function setDriverState(state) {
+      var pill = document.getElementById('driver-status-pill');
+      var eta = document.getElementById('pickup-eta-value');
+      if (state === 'awaiting') {
+        pill.textContent = 'Awaiting driver';
+        eta.textContent = 'Pickup ETA: Pending assignment';
+      } else if (state === 'enroute') {
+        pill.textContent = 'Assigned · En route';
+        eta.textContent = 'Pickup ETA: 4 min';
+      } else if (state === 'stale') {
+        pill.textContent = 'ETA stale / unavailable';
+        eta.textContent = 'Last polled > 90s ago';
+      }
+    }
+
+    function pollOrderStatus() {
+      setDriverState('enroute');
+    }
+
+    function cancelOrder() {
+      document.getElementById('driver-status-pill').textContent = 'Cancelled (or 409 locked)';
+    }
+
+    function toggleVoiceReadout() {
+      appState.voiceReadout = !appState.voiceReadout;
+      var btn = document.getElementById('btn-voice-readout');
+      btn.setAttribute('aria-pressed', appState.voiceReadout ? 'true' : 'false');
+      btn.textContent = 'Voice Readout: ' + (appState.voiceReadout ? 'On' : 'Off');
+    }
+
+    function readTripSummary() {
+      var p = document.getElementById('input-pickup').value;
+      var d = document.getElementById('input-destination').value;
+      document.getElementById('voice-readout-transcript').textContent =
+        'Pickup: ' + p + '. Destination: ' + d + '. ' + appState.tier + ', 4.8 km, est. 14 min, KES 280.';
+    }
+
+    function selectVoiceTarget(t) {
+      appState.voiceTarget = t;
+      document.getElementById('btn-speak-label').textContent = t === 'pickup' ? 'Speak Pickup' : 'Speak Destination';
+    }
+
+    function simulateDictation() {
+      document.getElementById('dictation-transcript').textContent =
+        appState.voiceTarget === 'pickup' ? '"Adams Arcade Roundabout"' : '"Kenyatta National Hospital Gate A"';
+    }
+
+    function confirmDictation() {
+      var raw = document.getElementById('dictation-transcript').textContent.replace(/"/g, '');
+      if (appState.voiceTarget === 'pickup') {
+        document.getElementById('input-pickup').value = raw;
+      } else {
+        document.getElementById('input-destination').value = raw;
+      }
+    }
+
+    function retakeDictation() {
+      document.getElementById('dictation-transcript').textContent = 'Listening cleared — tap Speak to retake.';
+    }
+
+    function selectPaymentMethod(method) {
+      var mpesa = document.getElementById('panel-mpesa');
+      var cash = document.getElementById('panel-cash');
+      if (method === 'mpesa') {
+        mpesa.classList.remove('hidden');
+        cash.classList.add('hidden');
+      } else {
+        mpesa.classList.add('hidden');
+        cash.classList.remove('hidden');
+        document.getElementById('payment-status-pill').textContent = 'Cash selected';
+      }
+    }
+
+    function triggerStkPush() {
+      if (!appState.online) {
+        document.getElementById('payment-status-pill').textContent = 'Offline unavailable';
+        return;
+      }
+      document.getElementById('payment-status-pill').textContent = 'Secured with receipt';
+      document.getElementById('mpesa-receipt-box').classList.remove('hidden');
+    }
+
+    function reconcileStkIntent() {
+      document.getElementById('payment-status-pill').textContent = 'Reconciled · Succeeded';
+      document.getElementById('mpesa-receipt-box').classList.remove('hidden');
+    }
+
+    function selectRating(n) {
+      document.querySelectorAll('.rate-btn').forEach(function(b, idx) {
+        if (idx + 1 <= n) {
+          b.className = 'rate-btn min-h-[44px] min-w-[44px] rounded bg-secondary-container border border-secondary text-on-secondary-container font-mono text-mono-md';
+        } else {
+          b.className = 'rate-btn min-h-[44px] min-w-[44px] rounded bg-surface-container-high border border-outline-variant text-on-surface font-mono text-mono-md';
+        }
+      });
+    }
+
+    function submitPostTripAction(msg) {
+      var fb = document.getElementById('post-trip-feedback');
+      fb.textContent = msg;
+      fb.classList.remove('hidden');
+    }
+
+    function triggerSosSession() {
+      document.getElementById('sos-status-copy').textContent = appState.online
+        ? 'SOS session opened (urgency: "sos"). Helpline operator notified with Order ORD-KNA-88412.'
+        : 'Offline: Cannot open online SOS session. Dial *384*88# or send emergency SMS now.';
+    }
+  </script>
+
+
+</body></html>
