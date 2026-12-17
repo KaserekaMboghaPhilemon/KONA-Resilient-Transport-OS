@@ -3,6 +3,8 @@ export const API_V1 = '/api/v1';
 export const endpoints = {
   accounts: {
     guestSessions: `${API_V1}/accounts/guest-sessions`,
+    refreshSession: `${API_V1}/accounts/sessions/refresh`,
+    logoutSession: `${API_V1}/accounts/sessions/logout`,
     guestSession: (id: string) => `${API_V1}/accounts/guest-sessions/${id}`,
     convertGuest: (id: string) =>
       `${API_V1}/accounts/guest-sessions/${id}/convert`,

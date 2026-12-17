@@ -12,10 +12,9 @@ export interface AuthIdentity {
 
 export interface IssuedSession {
   accessToken: string;
-  // [AUDIT_DEPENDENCY] No public refresh response route is confirmed.
-  refreshToken?: string;
+  refreshToken: string;
   accessExpiresAt: number;
-  refreshExpiresAt?: number;
+  refreshExpiresAt: number;
   identity: AuthIdentity;
 }
 

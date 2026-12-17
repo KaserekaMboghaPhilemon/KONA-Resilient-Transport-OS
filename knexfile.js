@@ -1,4 +1,11 @@
 const path = require('node:path');
+const fs = require('node:fs');
+const { loadEnvFile } = require('node:process');
+
+const envFilePath = path.join(__dirname, '.env');
+if (fs.existsSync(envFilePath)) {
+  loadEnvFile(envFilePath);
+}
 
 const config = {
   client: 'pg',

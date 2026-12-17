@@ -48,11 +48,28 @@ export interface SessionStoreRecord {
   identity: IssuedSession['identity'];
 }
 
+export interface SessionRenewalResult {
+  accessToken: string;
+  accessExpiresAt: number;
+  refreshToken: string;
+  refreshExpiresAt: number;
+  identity: IssuedSession['identity'];
+}
+
+export type RefreshExecutor = (
+  refreshToken: string,
+) => Promise<SessionRenewalResult>;
+
+export type LogoutExecutor = () => Promise<void>;
+
 export class SessionManager {
   private static readonly SESSION_KEY = 'kona.session.v1';
   private static readonly DEVICE_KEY = 'kona.device.v1';
   private session: SessionStoreRecord | null = null;
   private onUnauthorized?: () => void | Promise<void>;
+  private refreshExecutor?: RefreshExecutor;
+  private logoutExecutor?: LogoutExecutor;
+  private renewalPromise?: Promise<SessionStoreRecord>;
 
   constructor(
     private readonly secureStorage: SecureStorageAdapter =
@@ -61,6 +78,14 @@ export class SessionManager {
 
   setUnauthorizedHandler(handler: () => void | Promise<void>): void {
     this.onUnauthorized = handler;
+  }
+
+  setRefreshExecutor(executor: RefreshExecutor): void {
+    this.refreshExecutor = executor;
+  }
+
+  setLogoutExecutor(executor: LogoutExecutor): void {
+    this.logoutExecutor = executor;
   }
 
   async restore(): Promise<SessionStoreRecord | null> {
@@ -96,6 +121,8 @@ export class SessionManager {
   async persistGuestSession(
     accessToken: string,
     guestSession: GuestSession,
+    refreshToken?: string,
+    refreshExpiresAt?: number,
   ): Promise<void> {
     const identity = readGuestIdentity(accessToken);
     if (
@@ -107,8 +134,65 @@ export class SessionManager {
     await this.persist({
       accessToken,
       accessExpiresAt: identity.accessExpiresAt,
+      ...(refreshToken ? { refreshToken } : {}),
+      ...(refreshExpiresAt ? { refreshExpiresAt } : {}),
       identity: identity.identity,
     });
+  }
+
+  async renewSession(): Promise<SessionStoreRecord> {
+    if (this.renewalPromise) return this.renewalPromise;
+    this.renewalPromise = this.performRenewal();
+    try {
+      return await this.renewalPromise;
+    } finally {
+      this.renewalPromise = undefined;
+    }
+  }
+
+  private async performRenewal(): Promise<SessionStoreRecord> {
+    const session = await this.restore();
+    if (
+      !session?.refreshToken ||
+      !session.refreshExpiresAt ||
+      session.refreshExpiresAt <= Date.now()
+    ) {
+      await this.handle401();
+      throw new TypeError('No valid refresh token is available.');
+    }
+    if (!this.refreshExecutor) {
+      await this.handle401();
+      throw new TypeError('Session refresh is not configured.');
+    }
+
+    try {
+      const renewed = await this.refreshExecutor(session.refreshToken);
+      const persisted: SessionStoreRecord = {
+        accessToken: renewed.accessToken,
+        accessExpiresAt: renewed.accessExpiresAt,
+        refreshToken: renewed.refreshToken,
+        refreshExpiresAt: renewed.refreshExpiresAt,
+        identity: renewed.identity,
+      };
+      await this.persist(persisted);
+      return persisted;
+    } catch (error) {
+      await this.handle401();
+      throw error;
+    }
+  }
+
+  async logout(): Promise<void> {
+    const session = await this.restore();
+    if (session?.accessToken) {
+      try {
+        await this.logoutExecutor?.();
+      } finally {
+        await this.clear();
+      }
+      return;
+    }
+    await this.clear();
   }
 
   async clear(): Promise<void> {
@@ -134,6 +218,9 @@ export class SessionManager {
     const session = await this.restore();
     if (!session) {
       await this.onUnauthorized?.();
+      return;
+    }
+    if (session.accessToken === '' && session.accessExpiresAt === 0) {
       return;
     }
     await this.secureStorage.setItem(

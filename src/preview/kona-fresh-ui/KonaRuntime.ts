@@ -162,12 +162,33 @@ async function initializeKonaRuntime(): Promise<KonaRuntime> {
 
   const offlineStore = new OfflineStore({
     storage: offlineStorage,
+    sessionManager,
     apiClient: {
       post: (path, body, options) => requireApiClient(apiClient, configurationError).post(path, body, options),
       put: (path, body, options) => requireApiClient(apiClient, configurationError).put(path, body, options),
       patch: (path, body, options) => requireApiClient(apiClient, configurationError).patch(path, body, options),
       delete: (path, options) => requireApiClient(apiClient, configurationError).delete(path, options),
     },
+  });
+
+  sessionManager.setRefreshExecutor(async (refreshToken) => {
+    const liveApiClient = requireApiClient(apiClient, configurationError);
+    const renewed = await liveApiClient.refreshSession(refreshToken);
+    const renewedExpiresAt = Date.parse(renewed.access_expires_at);
+    const refreshExpiresAt = Date.parse(renewed.refresh_expires_at);
+    if (!Number.isFinite(renewedExpiresAt) || !Number.isFinite(refreshExpiresAt)) {
+      throw new TypeError('The renewed session has invalid expiry timestamps.');
+    }
+    return {
+      accessToken: renewed.access_token,
+      accessExpiresAt: renewedExpiresAt,
+      refreshToken: renewed.refresh_token,
+      refreshExpiresAt,
+      identity: renewed.session,
+    };
+  });
+  sessionManager.setLogoutExecutor(async () => {
+    await requireApiClient(apiClient, configurationError).logoutSession();
   });
 
   return {

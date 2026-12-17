@@ -12,6 +12,10 @@ import {
   type AccountProfileRole,
 } from '../services/GuestProfileService';
 import {
+  AuthSessionError,
+  AuthSessionService,
+} from '../services/AuthSessionService';
+import {
   EnterpriseContractService,
   type EnterpriseVehicleTier,
 } from '../services/EnterpriseContractService';
@@ -27,6 +31,10 @@ type AccountsService = Pick<
 
 export interface AccountsRouterOptions {
   service?: AccountsService;
+  authSessionService?: Pick<
+    AuthSessionService,
+    'rotateRefreshToken' | 'revokeFamily'
+  >;
   enterpriseService?: Pick<
     EnterpriseContractService,
     | 'createOrganization'
@@ -130,6 +138,11 @@ export function createAccountsRouter(
 ): ReturnType<typeof Router> {
   const router = Router();
   const service = options.service ?? new GuestProfileService();
+  let authSessionService = options.authSessionService;
+  const getAuthSessionService = () => {
+    authSessionService ??= new AuthSessionService();
+    return authSessionService;
+  };
   const enterpriseService =
     options.enterpriseService ?? new EnterpriseContractService();
 
@@ -153,6 +166,56 @@ export function createAccountsRouter(
     });
     response.status(201).json({ status: 'ok', ...result });
   });
+
+  router.post('/sessions/refresh', async (request, response) => {
+    const body = request.body;
+    if (
+      !isRecord(body) ||
+      typeof body.refresh_token !== 'string' ||
+      body.refresh_token.trim().length === 0
+    ) {
+      response.status(422).json({
+        error: 'validation_error',
+        code: 'VALIDATION_ERROR',
+        message: 'refresh_token must be a non-empty string.',
+      });
+      return;
+    }
+
+    try {
+      const { session } = await getAuthSessionService().rotateRefreshToken(
+        body.refresh_token.trim(),
+      );
+      response.status(200).json({
+        access_token: session.accessToken,
+        access_expires_at: new Date(session.accessExpiresAt).toISOString(),
+        refresh_token: session.refreshToken,
+        refresh_expires_at: new Date(session.refreshExpiresAt).toISOString(),
+        session: session.identity,
+      });
+    } catch (error) {
+      if (!(error instanceof AuthSessionError)) {
+        throw error;
+      }
+      response.status(401).json({
+        error: 'unauthorized',
+        code: error.code,
+        message: error.message,
+      });
+    }
+  });
+
+  router.post(
+    '/sessions/logout',
+    authorizeRole({
+      allowedRoles: ['guest', 'client', 'driver', 'admin', 'operator'],
+    }),
+    async (request, response) => {
+      const identity = authenticatedIdentity(request);
+      await getAuthSessionService().revokeFamily(identity.familyId);
+      response.status(200).json({ status: 'revoked' });
+    },
+  );
 
   router.get(
     '/guest-sessions/:guestSessionId',

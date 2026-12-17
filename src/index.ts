@@ -1,3 +1,4 @@
+import "./loadEnv";
 import express from "express";
 import accountsRouter from "./routes/accounts";
 import auditRouter from "./routes/audit";
@@ -14,12 +15,14 @@ import speechRouter from "./routes/speech";
 import syncRouter from "./routes/sync";
 import telemetryRouter from "./routes/telemetry";
 import { authenticateBearer } from "./middleware/authenticateBearer";
+import { corsMiddleware } from "./middleware/cors";
 import { globalErrorHandler, notFoundHandler } from "./middleware/errorHandler";
 import { rateLimit } from "./middleware/rateLimit";
 
 export function createApp(): express.Express {
   const app = express();
 
+  app.use(corsMiddleware());
   app.use(express.json({ limit: '32kb' }));
   app.use(express.urlencoded({ extended: true, limit: '16kb', parameterLimit: 20 }));
   app.use(authenticateBearer());

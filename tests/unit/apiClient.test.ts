@@ -103,4 +103,70 @@ describe('FE-1 API client', () => {
     });
     expect(unauthorizedHandled).toBe(true);
   });
+
+  it('single-flights concurrent 401 renewals and retries once with preserved idempotency keys', async () => {
+    const sessionManager = new SessionManager(new MemorySecureStorageAdapter());
+    await sessionManager.persist({
+      accessToken: 'expired-access',
+      refreshToken: 'refresh-1',
+      accessExpiresAt: Date.now() + 60_000,
+      refreshExpiresAt: Date.now() + 120_000,
+      identity: {
+        userId: '123e4567-e89b-42d3-a456-426614174000',
+        role: 'guest',
+        deviceId: 'device-1',
+        familyId: 'family-1',
+        jti: 'jti-1',
+      },
+    });
+    let refreshCalls = 0;
+    sessionManager.setRefreshExecutor(async () => {
+      refreshCalls += 1;
+      await Promise.resolve();
+      return {
+        accessToken: 'renewed-access',
+        accessExpiresAt: Date.now() + 60_000,
+        refreshToken: 'refresh-2',
+        refreshExpiresAt: Date.now() + 120_000,
+        identity: {
+          userId: '123e4567-e89b-42d3-a456-426614174000',
+          role: 'guest',
+          deviceId: 'device-1',
+          familyId: 'family-1',
+          jti: 'jti-2',
+        },
+      };
+    });
+    const calls: Array<{ url: string; headers: Record<string, string>; attempt: number }> = [];
+    const attempts = new Map<string, number>();
+    const client = new ApiClient({
+      baseUrl: 'https://api.test',
+      sessionManager,
+      transport: async (url, init) => {
+        const headers = init.headers as Record<string, string>;
+        const key = headers['Idempotency-Key'] ?? url;
+        const attempt = (attempts.get(key) ?? 0) + 1;
+        attempts.set(key, attempt);
+        calls.push({ url, headers: { ...headers }, attempt });
+        if (attempt === 1) return unauthorizedResponse();
+        return okResponse();
+      },
+    });
+
+    const firstKey = '123e4567-e89b-42d3-a456-426614174100';
+    const secondKey = '123e4567-e89b-42d3-a456-426614174101';
+    await Promise.all([
+      client.post('/api/v1/passenger/orders', { name: 'first' }, { idempotencyKey: firstKey }),
+      client.post('/api/v1/passenger/orders', { name: 'second' }, { idempotencyKey: secondKey }),
+    ]);
+
+    expect(refreshCalls).toBe(1);
+    expect(calls).toHaveLength(4);
+    for (const key of [firstKey, secondKey]) {
+      const keyCalls = calls.filter((call) => call.headers['Idempotency-Key'] === key);
+      expect(keyCalls).toHaveLength(2);
+      expect(keyCalls[0].headers.Authorization).toBe('Bearer expired-access');
+      expect(keyCalls[1].headers.Authorization).toBe('Bearer renewed-access');
+    }
+  });
 });

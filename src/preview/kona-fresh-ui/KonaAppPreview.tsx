@@ -10,6 +10,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { getKonaRuntime, type KonaRuntime } from "./KonaRuntime";
 
 /* ============================================================================
  * 1. TYPES, RBAC PERMISSIONS & OFFLINE ROLE CACHE DEFINITIONS
@@ -1587,6 +1588,7 @@ const TERRAIN_FACTOR: Record<TerrainType, number> = {
 
 export function KonaAppPreview() {
   /* ---------------- Toolbar & Environment Simulation State ---------------- */
+  const [runtime, setRuntime] = useState<KonaRuntime | null>(null);
   const [themeMode, setThemeMode] = useState<ThemeMode>("light");
   const [reduceMotion, setReduceMotion] = useState<boolean>(false);
   const [isOffline, setIsOffline] = useState<boolean>(false);
@@ -1755,6 +1757,33 @@ export function KonaAppPreview() {
     },
   ]);
 
+  useEffect(() => {
+    let active = true;
+    void getKonaRuntime()
+      .then((nextRuntime) => {
+        if (!active) return;
+        setRuntime(nextRuntime);
+        nextRuntime.sessionManager.setUnauthorizedHandler(() => {
+          if (active) setSessionExpiredModalOpen(true);
+        });
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setProtocolError({
+            code: "503",
+            title: "Runtime unavailable",
+            detail:
+              error instanceof Error
+                ? error.message
+                : "The live KONA runtime could not be initialized.",
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const tokens = useMemo(() => getThemeTokens(themeMode), [themeMode]);
   const currentDispatchOrder =
     DRIVER_DISPATCH_QUEUE[dispatchIdx % DRIVER_DISPATCH_QUEUE.length];
@@ -1825,8 +1854,41 @@ export function KonaAppPreview() {
   };
 
   /* ---------------- Auth & Role Gate Handlers ---------------- */
-  const enterAsGuest = () => {
+  const enterAsGuest = async () => {
     setProtocolError(null);
+    if (runtime?.apiClient) {
+      try {
+        await runtime.apiClient.createGuestSession({
+          preferredLocale: locale,
+        });
+        const identity = await runtime.apiClient.getSessionIdentity();
+        if (!identity || identity.role !== "guest") {
+          throw new Error("The live guest session could not be restored.");
+        }
+        const guestEnv: CachedSessionEnvelope = {
+          userId: identity.userId,
+          fullName: "Guest Rider",
+          phone: "Unverified Guest",
+          role: "guest",
+          permissions: ROLE_PERMISSIONS.guest,
+          cachedAt: "Just now",
+          outboxCount: outbox.filter((i) => i.status !== "Synced").length,
+        };
+        setSession(guestEnv);
+        setView("guest_quote");
+        return;
+      } catch (error) {
+        setProtocolError({
+          code: "503",
+          title: "Guest session unavailable",
+          detail:
+            error instanceof Error
+              ? error.message
+              : "The guest session could not be created.",
+        });
+        return;
+      }
+    }
     const guestEnv: CachedSessionEnvelope = {
       userId: "USR-GUEST-01",
       fullName: "Guest Rider",
@@ -3875,7 +3937,28 @@ export function KonaAppPreview() {
             <View style={styles.rowGap8}>
               <Pressable
                 accessibilityRole="button"
-                onPress={() => {
+                onPress={async () => {
+                  if (runtime) {
+                    try {
+                      await runtime.sessionManager.renewSession();
+                      await runtime.offlineStore.process();
+                      setSessionExpiredModalOpen(false);
+                      setSession((prev) =>
+                        prev ? { ...prev, cachedAt: "Refreshed just now" } : prev
+                      );
+                      return;
+                    } catch (error) {
+                      setProtocolError({
+                        code: "503",
+                        title: "Session renewal failed",
+                        detail:
+                          error instanceof Error
+                            ? error.message
+                            : "Please re-authenticate before retrying.",
+                      });
+                      return;
+                    }
+                  }
                   setSessionExpiredModalOpen(false);
                   setSession((prev) =>
                     prev ? { ...prev, cachedAt: "Refreshed just now" } : prev

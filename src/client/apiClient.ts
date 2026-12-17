@@ -148,6 +148,8 @@ export class ApiClient {
       status: 'ok';
       guest_session: GuestSession;
       access_token: string;
+      refresh_token?: string;
+      refresh_expires_at?: string;
     }>(endpoints.accounts.guestSessions, {
       device_id: deviceId,
       preferred_locale: input.preferredLocale,
@@ -158,6 +160,10 @@ export class ApiClient {
     await this.sessionManager.persistGuestSession(
       response.access_token,
       response.guest_session,
+      response.refresh_token,
+      response.refresh_expires_at
+        ? Date.parse(response.refresh_expires_at)
+        : undefined,
     );
     return response.guest_session;
   }
@@ -280,6 +286,58 @@ export class ApiClient {
     });
   }
 
+  async refreshSession(refreshToken: string): Promise<{
+    access_token: string;
+    access_expires_at: string;
+    refresh_token: string;
+    refresh_expires_at: string;
+    session: AuthIdentity;
+  }> {
+    const response = await this.transport(
+      `${this.baseUrl}${endpoints.accounts.refreshSession}`,
+      {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      },
+    );
+    if (!response.ok || response.status < 200 || response.status >= 300) {
+      const normalized = await normalizeHttpError(response);
+      throw new ApiClientError(normalized);
+    }
+    return (await response.json()) as {
+      access_token: string;
+      access_expires_at: string;
+      refresh_token: string;
+      refresh_expires_at: string;
+      session: AuthIdentity;
+    };
+  }
+
+  async logoutSession(): Promise<void> {
+    const token = await this.sessionManager?.getAccessToken();
+    if (!token) return;
+    const response = await this.transport(
+      `${this.baseUrl}${endpoints.accounts.logoutSession}`,
+      {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({}),
+      },
+    );
+    if (!response.ok || response.status < 200 || response.status >= 300) {
+      const normalized = await normalizeHttpError(response);
+      throw new ApiClientError(normalized);
+    }
+  }
+
   private async request<T>(
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
@@ -307,8 +365,9 @@ export class ApiClient {
       if (token) headers.Authorization = `Bearer ${token}`;
       if (options.body !== undefined) headers['Content-Type'] = 'application/json';
 
+      let idempotencyKey: string | undefined;
       if (method !== 'GET') {
-        const idempotencyKey = options.idempotencyKey
+        idempotencyKey = options.idempotencyKey
           ? validateIdempotencyKey(options.idempotencyKey)
           : await reuseOrCreateIdempotencyKey({
               scope: this.baseUrl,
@@ -319,17 +378,42 @@ export class ApiClient {
         headers['Idempotency-Key'] = idempotencyKey;
       }
 
-      const response = await this.transport(
+      const send = async (requestHeaders: Record<string, string>) =>
+        this.transport(
         `${this.baseUrl}${path.startsWith('/') ? path : `/${path}`}`,
         {
           method,
-          headers,
+          headers: requestHeaders,
           body: options.body === undefined
             ? undefined
             : JSON.stringify(options.body),
           signal: controller.signal,
         },
       );
+
+      let response = await send(headers);
+      if (
+        response.status === 401 &&
+        path !== endpoints.accounts.refreshSession &&
+        path !== endpoints.accounts.logoutSession &&
+        this.sessionManager
+      ) {
+        try {
+          await this.sessionManager.renewSession();
+        } catch {
+          const normalized = await normalizeHttpError(response);
+          throw new ApiClientError(normalized);
+        }
+        const renewedToken = await this.sessionManager.getAccessToken();
+        const retryHeaders: Record<string, string> = {
+          ...headers,
+          ...(renewedToken
+            ? { Authorization: `Bearer ${renewedToken}` }
+            : {}),
+        };
+        if (idempotencyKey) retryHeaders['Idempotency-Key'] = idempotencyKey;
+        response = await send(retryHeaders);
+      }
 
       if (response.status === 401) {
         await this.sessionManager?.handle401();

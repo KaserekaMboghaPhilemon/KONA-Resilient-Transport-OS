@@ -291,7 +291,12 @@ export class GuestProfileService {
 
   async createGuestSession(
     input: CreateGuestSessionInput,
-  ): Promise<{ guest_session: GuestSession; access_token: string }> {
+  ): Promise<{
+    guest_session: GuestSession;
+    access_token: string;
+    refresh_token: string;
+    refresh_expires_at: string;
+  }> {
     const deviceId = requireNonEmptyString(input?.device_id, 'device_id');
     const phone = input.phone_e164 == null
       ? null
@@ -320,7 +325,12 @@ export class GuestProfileService {
       refreshTokenTtlSeconds: 24 * 60 * 60,
     });
     await this.store.insertGuestSession(guestSession);
-    return { guest_session: guestSession, access_token: issued.accessToken };
+    return {
+      guest_session: guestSession,
+      access_token: issued.accessToken,
+      refresh_token: issued.refreshToken,
+      refresh_expires_at: new Date(issued.refreshExpiresAt).toISOString(),
+    };
   }
 
   async getGuestSession(guestSessionId: string): Promise<GuestSession> {

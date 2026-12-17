@@ -5,6 +5,7 @@ import type {
   OutboxRecord,
   OutboxState,
 } from '../storage/storeTypes';
+import type { SessionManager } from './sessionManager';
 
 export interface OfflineStoreOptions {
   storage: OfflineStorageAdapter;
@@ -14,6 +15,7 @@ export interface OfflineStoreOptions {
     patch(path: string, body?: unknown, options?: ApiRequestOptions): Promise<unknown>;
     delete(path: string, options?: ApiRequestOptions): Promise<unknown>;
   };
+  sessionManager?: Pick<SessionManager, 'renewSession'>;
   now?: () => number;
   baseBackoffMs?: number;
   maxRetryCount?: number;
@@ -144,7 +146,39 @@ export class OfflineStore {
             last_error: 'Authentication required.',
             updated_at: this.now(),
           });
-          return;
+          if (!this.options.sessionManager) return;
+          try {
+            await this.options.sessionManager.renewSession();
+            await this.options.storage.updateOutbox(record.idempotency_key, {
+              state: 'pending',
+              next_attempt_at: null,
+              last_error: null,
+              updated_at: this.now(),
+            });
+            try {
+              await this.dispatch(record);
+              await this.options.storage.updateOutbox(record.idempotency_key, {
+                state: 'synced',
+                next_attempt_at: null,
+                last_error: null,
+                updated_at: this.now(),
+              });
+            } catch (retryError) {
+              const retryNormalized = normalizeOutboxError(retryError);
+              await this.options.storage.updateOutbox(record.idempotency_key, {
+                state: 'retrying',
+                last_error:
+                  retryNormalized.error.status === 401
+                    ? 'Authentication required.'
+                    : retryNormalized.error.message,
+                updated_at: this.now(),
+              });
+              return;
+            }
+          } catch {
+            return;
+          }
+          continue;
         }
         if (
           normalized.error.status === 400 ||

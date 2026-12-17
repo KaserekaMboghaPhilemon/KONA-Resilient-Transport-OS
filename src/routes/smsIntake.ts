@@ -100,7 +100,7 @@ router.post(
         req.header('x-sms-timestamp');
       const trustedIps = (process.env.KONA_SMS_TRUSTED_IPS ?? '')
         .split(',')
-        .map((ip) => ip.trim())
+        .map((ip: string) => ip.trim())
         .filter(Boolean);
       const webhookTrust = verifySmsWebhookTrust({
         signature: signatureHeader,

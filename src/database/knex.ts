@@ -1,3 +1,4 @@
+import '../loadEnv';
 import knexFactory, { type Knex } from 'knex';
 
 const DATABASE_URL = process.env.DATABASE_URL;

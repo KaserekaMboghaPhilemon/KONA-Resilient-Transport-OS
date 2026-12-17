@@ -110,7 +110,7 @@ function isTrustedCallback(request: Request): boolean {
     secureEqual(configuredSecret as string, providedSecret as string);
   const allowlistedIps = (process.env.MPESA_WEBHOOK_ALLOWED_IPS ?? '')
     .split(',')
-    .map((ip) => ip.trim())
+    .map((ip: string) => ip.trim())
     .filter(Boolean);
   const sourceIp = request.ip ?? request.socket.remoteAddress ?? '';
   const ipMatches = allowlistedIps.length > 0 && allowlistedIps.includes(sourceIp);

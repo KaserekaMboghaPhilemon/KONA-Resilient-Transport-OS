@@ -18,6 +18,16 @@ describe('GuestProfileService', () => {
     store = new InMemoryGuestProfileStore();
     issueSession = jest.fn().mockResolvedValue({
       accessToken: 'signed-guest-access-token',
+      refreshToken: 'signed-guest-refresh-token',
+      accessExpiresAt: now.getTime() + 24 * 60 * 60 * 1000,
+      refreshExpiresAt: now.getTime() + 24 * 60 * 60 * 1000,
+      identity: {
+        userId: '123e4567-e89b-42d3-a456-426614174002',
+        role: 'guest',
+        deviceId: 'device-guest-1',
+        familyId: 'guest-family',
+        jti: 'guest-jti',
+      },
     });
     service = new GuestProfileService({
       store,
@@ -42,6 +52,8 @@ describe('GuestProfileService', () => {
       expires_at: new Date(now.getTime() + 24 * 60 * 60 * 1000),
     });
     expect(result.access_token).toBe('signed-guest-access-token');
+    expect(result.refresh_token).toBe('signed-guest-refresh-token');
+    expect(result.refresh_expires_at).toBe('2026-12-02T09:00:00.000Z');
     expect(issueSession).toHaveBeenCalledWith({
       userId: result.guest_session.guest_session_id,
       role: 'guest',

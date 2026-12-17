@@ -53,4 +53,60 @@ describe('FE-1 session manager', () => {
     await manager.handle401();
     expect(await manager.getAccessToken()).toBeNull();
   });
+
+  it('deduplicates concurrent renewals and persists rotated credentials', async () => {
+    const secure = new MemorySecureStorageAdapter();
+    const manager = new SessionManager(secure);
+    await manager.persist({
+      accessToken: 'expired-access',
+      refreshToken: 'refresh-1',
+      accessExpiresAt: Date.now() - 1,
+      refreshExpiresAt: Date.now() + 60_000,
+      identity: identity('guest'),
+    });
+    let refreshCalls = 0;
+    manager.setRefreshExecutor(async () => {
+      refreshCalls += 1;
+      await Promise.resolve();
+      return {
+        accessToken: 'renewed-access',
+        accessExpiresAt: Date.now() + 60_000,
+        refreshToken: 'refresh-2',
+        refreshExpiresAt: Date.now() + 120_000,
+        identity: identity('guest'),
+      };
+    });
+
+    const [first, second] = await Promise.all([
+      manager.renewSession(),
+      manager.renewSession(),
+    ]);
+
+    expect(refreshCalls).toBe(1);
+    expect(first.accessToken).toBe('renewed-access');
+    expect(second.refreshToken).toBe('refresh-2');
+    expect((await manager.getSession())?.refreshToken).toBe('refresh-2');
+  });
+
+  it('clears credentials and reports unauthorized when renewal fails', async () => {
+    const manager = new SessionManager(new MemorySecureStorageAdapter());
+    await manager.persist({
+      accessToken: 'expired-access',
+      refreshToken: 'refresh-reused',
+      accessExpiresAt: Date.now() - 1,
+      refreshExpiresAt: Date.now() + 60_000,
+      identity: identity('guest'),
+    });
+    let unauthorizedCalls = 0;
+    manager.setUnauthorizedHandler(() => {
+      unauthorizedCalls += 1;
+    });
+    manager.setRefreshExecutor(async () => {
+      throw new Error('refresh rejected');
+    });
+
+    await expect(manager.renewSession()).rejects.toThrow('refresh rejected');
+    expect(await manager.getAccessToken()).toBeNull();
+    expect(unauthorizedCalls).toBe(1);
+  });
 });
