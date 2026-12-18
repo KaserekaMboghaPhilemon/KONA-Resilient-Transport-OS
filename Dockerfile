@@ -4,7 +4,7 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 FROM dependencies AS build
-COPY tsconfig.json tsconfig.dev.json ./
+COPY tsconfig.json tsconfig.dev.json tsconfig.build.json ./
 COPY src ./src
 RUN npm run build
 
